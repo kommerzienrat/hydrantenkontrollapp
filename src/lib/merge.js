@@ -63,7 +63,9 @@ export function zusammenfuehren(lokal, eingehend) {
   for (const e of gewinner.values()) {
     const alt = lokal.get(e.id)
     if (e.geloescht) {
-      if (!alt?.geloescht) ergebnis.geloescht++
+      // Only count deletions that remove something visible here. Tombstones
+      // for unknown records are still stored, so the deletion keeps syncing.
+      if (alt && !alt.geloescht) ergebnis.geloescht++
       else ergebnis.unveraendert++
     } else if (!alt || alt.geloescht) ergebnis.neu++
     else ergebnis.aktualisiert++
@@ -177,22 +179,31 @@ export function inDerNaehe(position, erfassungen, ohneId) {
  * @returns {Map<string, { nr: string, meter: number }>} id -> nearest such neighbour
  */
 export function naheDuplikate(erfassungen) {
-  const mitPos = erfassungen.filter((e) => !e.geloescht && e.position)
+  // Sweep over records sorted by latitude: once two records are further apart
+  // in latitude alone than the radius, no later record can be close either.
+  // Keeps the check fast for a few thousand records.
+  // 1 degree latitude is at least 110.5 km; dividing by 110 km errs on the safe side.
+  const MAX_DLAT = NAEHE_METER / 110000
+  const mitPos = erfassungen
+    .filter((e) => !e.geloescht && e.position)
+    .map((e) => ({ e, jahr: jahrVon(e), nr: e.hydrantNr ? normNr(e.hydrantNr) : '' }))
+    .sort((x, y) => x.e.position.lat - y.e.position.lat)
   const treffer = new Map()
   const merke = (e, andere, meter) => {
     const alt = treffer.get(e.id)
     if (!alt || meter < alt.meter) treffer.set(e.id, { nr: andere.hydrantNr, meter })
   }
   for (let i = 0; i < mitPos.length; i++) {
+    const a = mitPos[i]
     for (let j = i + 1; j < mitPos.length; j++) {
-      const a = mitPos[i]
       const b = mitPos[j]
-      if (jahrVon(a) !== jahrVon(b)) continue
-      if (a.hydrantNr && b.hydrantNr && normNr(a.hydrantNr) === normNr(b.hydrantNr)) continue
-      const meter = entfernungMeter(a.position, b.position)
+      if (b.e.position.lat - a.e.position.lat > MAX_DLAT) break
+      if (a.jahr !== b.jahr) continue
+      if (a.nr && b.nr && a.nr === b.nr) continue
+      const meter = entfernungMeter(a.e.position, b.e.position)
       if (meter > NAEHE_METER) continue
-      merke(a, b, meter)
-      merke(b, a, meter)
+      merke(a.e, b.e, meter)
+      merke(b.e, a.e, meter)
     }
   }
   return treffer

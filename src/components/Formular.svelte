@@ -128,6 +128,8 @@
     if (gpsLaeuft) {
       speichert = true
       await gpsAuftrag
+      // The user may have cancelled the form while waiting.
+      if (zerstoert) return
       speichert = false
     }
     if (!status) {
