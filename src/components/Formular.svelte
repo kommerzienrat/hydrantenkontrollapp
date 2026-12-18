@@ -1,0 +1,452 @@
+<script>
+  import { onDestroy, onMount, untrack } from 'svelte'
+  import { holeFoto, speichereErfassung } from '../lib/db.js'
+  import {
+    dauerhaftSpeichern,
+    holePosition,
+    kartenLink,
+    lokalesDatum,
+    verkleinereFoto,
+  } from '../lib/geraet.js'
+  import { SCHAEDEN, STATUS, TYPEN, schadensGruppen } from '../lib/katalog.js'
+
+  /** @type {{ erfassung: object|null, einstellungen: object, ongespeichert: () => void, onabbrechen: () => void }} */
+  let { erfassung, einstellungen, ongespeichert, onabbrechen } = $props()
+
+  // The form edits a copy; nothing is written until "Speichern".
+  const start = untrack(() => erfassung) ?? null
+  let hydrantNr = $state(start?.hydrantNr ?? '')
+  let typ = $state(start?.typ ?? '')
+  let strasse = $state(start?.strasse ?? '')
+  let status = $state(start?.status ?? '')
+  let schaeden = $state([...(start?.schaeden ?? [])])
+  let bemerkung = $state(start?.bemerkung ?? '')
+  let position = $state(start?.position ?? null)
+
+  /** @type {{ id: string, url: string, blob?: Blob }[]} blob set only for new photos */
+  let fotos = $state([])
+  let entfernteFotoIds = []
+  let fotoLaeuft = $state(0)
+  let fotoFehler = $state('')
+
+  let gpsLaeuft = $state(false)
+  let gpsFehler = $state('')
+  let fehler = $state('')
+  let speichert = $state(false)
+
+  let gruppen = $derived(schadensGruppen(typ))
+
+  onMount(async () => {
+    for (const id of start?.fotoIds ?? []) {
+      const f = await holeFoto(id)
+      if (f) fotos.push({ id, url: URL.createObjectURL(f.blob) })
+    }
+    if (!start && einstellungen.gpsAuto) positionErfassen()
+  })
+
+  onDestroy(() => fotos.forEach((f) => URL.revokeObjectURL(f.url)))
+
+  async function positionErfassen() {
+    gpsLaeuft = true
+    gpsFehler = ''
+    try {
+      position = await holePosition()
+    } catch (err) {
+      gpsFehler = err.message
+    } finally {
+      gpsLaeuft = false
+    }
+  }
+
+  async function fotosHinzufuegen(event) {
+    const dateien = [...event.currentTarget.files]
+    event.currentTarget.value = ''
+    fotoFehler = ''
+    for (const datei of dateien) {
+      fotoLaeuft++
+      try {
+        const blob = await verkleinereFoto(datei)
+        fotos.push({ id: crypto.randomUUID(), url: URL.createObjectURL(blob), blob })
+      } catch (err) {
+        fotoFehler = `${datei.name || 'Foto'}: ${err.message}`
+      } finally {
+        fotoLaeuft--
+      }
+    }
+  }
+
+  function fotoEntfernen(foto) {
+    if (!confirm('Foto entfernen?')) return
+    URL.revokeObjectURL(foto.url)
+    fotos = fotos.filter((f) => f.id !== foto.id)
+    if (!foto.blob) entfernteFotoIds.push(foto.id)
+  }
+
+  async function speichern() {
+    fehler = ''
+    if (!status) {
+      fehler = 'Bitte Befund wählen: OK, Schaden oder nicht auffindbar.'
+      return
+    }
+    if (!hydrantNr.trim() && !position) {
+      fehler = 'Bitte Hydranten-Nummer eintragen oder GPS-Position erfassen.'
+      return
+    }
+    if (fotoLaeuft > 0) {
+      fehler = 'Fotos werden noch verarbeitet, bitte kurz warten.'
+      return
+    }
+    speichert = true
+    const jetzt = new Date().toISOString()
+    const datensatz = {
+      ...(start ?? {}),
+      id: start?.id ?? crypto.randomUUID(),
+      zeitpunkt: start?.zeitpunkt ?? jetzt,
+      erfasser: start?.erfasser ?? einstellungen.erfasser,
+      geraet: start?.geraet ?? einstellungen.geraet,
+      geaendert: jetzt,
+      geaendertVon: einstellungen.erfasser,
+      hydrantNr: hydrantNr.trim(),
+      typ,
+      strasse: strasse.trim(),
+      status,
+      // Only keep damage entries when the result is "Schaden".
+      schaeden: status === 'Schaden' ? [...schaeden] : [],
+      bemerkung: bemerkung.trim(),
+      position: position ? { ...position } : null,
+      fotoIds: fotos.map((f) => f.id),
+      appVersion: __APP_VERSION__,
+      geloescht: false,
+    }
+    try {
+      await speichereErfassung(
+        datensatz,
+        fotos.filter((f) => f.blob).map((f) => ({ id: f.id, blob: f.blob })),
+        entfernteFotoIds,
+      )
+      // Ask once data exists; prompts in Firefox, silent in Chrome/Safari.
+      dauerhaftSpeichern()
+      ongespeichert()
+    } catch (err) {
+      fehler = 'Speichern fehlgeschlagen: ' + err.message
+      speichert = false
+    }
+  }
+
+  async function loeschen() {
+    if (!confirm('Diese Erfassung wirklich löschen? Fotos werden ebenfalls gelöscht.')) return
+    // Tombstone instead of hard delete, so the deletion syncs to other devices.
+    const grab = {
+      id: start.id,
+      zeitpunkt: start.zeitpunkt,
+      hydrantNr: start.hydrantNr,
+      erfasser: start.erfasser,
+      geaendert: new Date().toISOString(),
+      geaendertVon: einstellungen.erfasser,
+      geloescht: true,
+      fotoIds: [],
+      exportiertStand: start.exportiertStand,
+    }
+    try {
+      await speichereErfassung(grab, [], start.fotoIds ?? [])
+      ongespeichert()
+    } catch (err) {
+      fehler = 'Löschen fehlgeschlagen: ' + err.message
+    }
+  }
+</script>
+
+<div class="formular">
+  <div class="titel">
+    <button class="sekundaer klein" onclick={onabbrechen}>← Zurück</button>
+    <h2>{start ? 'Erfassung bearbeiten' : 'Neuer Hydrant'}</h2>
+  </div>
+  {#if start}
+    <p class="leise">
+      Erfasst {lokalesDatum(start.zeitpunkt)}{start.erfasser ? ` von ${start.erfasser}` : ''}
+    </p>
+  {/if}
+
+  <section>
+    <label class="feld">
+      Hydranten-Nummer
+      <input type="text" bind:value={hydrantNr} autocomplete="off" placeholder="z. B. 1234" />
+    </label>
+    <div class="feld">
+      <span>Typ</span>
+      <div class="auswahl zwei">
+        {#each TYPEN as t (t)}
+          <button
+            class="sekundaer"
+            class:gewaehlt={typ === t}
+            aria-pressed={typ === t}
+            onclick={() => (typ = typ === t ? '' : t)}>{t}</button
+          >
+        {/each}
+      </div>
+    </div>
+    <label class="feld">
+      Straße / Ort
+      <input type="text" bind:value={strasse} autocomplete="off" placeholder="optional" />
+    </label>
+  </section>
+
+  <section>
+    <h3>GPS-Position</h3>
+    {#if gpsLaeuft}
+      <p class="meldung">Position wird ermittelt …</p>
+    {:else if position}
+      <p class="meldung erfolg">
+        {position.lat.toFixed(5)}, {position.lon.toFixed(5)}
+        <span class="leise">(± {position.genauigkeit} m)</span><br />
+        <a href={kartenLink(position)} target="_blank" rel="noopener">Auf Karte zeigen</a>
+      </p>
+    {:else}
+      <p class="leise">Keine Position gespeichert.</p>
+    {/if}
+    {#if gpsFehler}<p class="meldung fehler">{gpsFehler}</p>{/if}
+    {#if position && position.genauigkeit > 50}
+      <p class="meldung warnung">Ungenau. Unter freiem Himmel erneut erfassen.</p>
+    {/if}
+    <div class="reihe">
+      <button class="sekundaer" onclick={positionErfassen} disabled={gpsLaeuft}>
+        {position ? 'Position neu erfassen' : 'Position erfassen'}
+      </button>
+      {#if position}
+        <button class="sekundaer" onclick={() => (position = null)}>Entfernen</button>
+      {/if}
+    </div>
+  </section>
+
+  <section>
+    <h3>Fotos</h3>
+    <div class="reihe">
+      <label class="dateiknopf">
+        📷 Foto aufnehmen
+        <input type="file" accept="image/*" capture="environment" onchange={fotosHinzufuegen} />
+      </label>
+      <label class="dateiknopf sekundaer">
+        Aus Galerie
+        <input type="file" accept="image/*" multiple onchange={fotosHinzufuegen} />
+      </label>
+    </div>
+    {#if fotoLaeuft > 0}<p class="leise">Foto wird verarbeitet …</p>{/if}
+    {#if fotoFehler}<p class="meldung fehler">{fotoFehler}</p>{/if}
+    {#if fotos.length}
+      <ul class="fotos">
+        {#each fotos as foto (foto.id)}
+          <li>
+            <img src={foto.url} alt="Foto des Hydranten" />
+            <button class="entfernen" aria-label="Foto entfernen" onclick={() => fotoEntfernen(foto)}
+              >✕</button
+            >
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+
+  <section>
+    <h3>Befund</h3>
+    <div class="auswahl drei">
+      {#each STATUS as s (s.wert)}
+        <button
+          class="status {s.klasse}"
+          class:gewaehlt={status === s.wert}
+          aria-pressed={status === s.wert}
+          onclick={() => (status = s.wert)}>{s.label}</button
+        >
+      {/each}
+    </div>
+  </section>
+
+  {#if status === 'Schaden'}
+    <section>
+      <h3>Schäden</h3>
+      {#if !typ}<p class="leise">Tipp: Typ wählen, dann werden nur passende Schäden gezeigt.</p>{/if}
+      {#each gruppen as g (g)}
+        <fieldset>
+          <legend>{g}</legend>
+          {#each SCHAEDEN[g] as s (s)}
+            <label class="haken">
+              <input type="checkbox" value={s} bind:group={schaeden} />
+              {s}
+            </label>
+          {/each}
+        </fieldset>
+      {/each}
+      {#if schaeden.some((s) => !gruppen.some((g) => SCHAEDEN[g].includes(s)))}
+        <p class="meldung warnung">
+          Ausgewählt, aber für diesen Typ ausgeblendet:
+          {schaeden.filter((s) => !gruppen.some((g) => SCHAEDEN[g].includes(s))).join(', ')}
+        </p>
+      {/if}
+    </section>
+  {/if}
+
+  <section>
+    <label class="feld">
+      Bemerkung
+      <textarea
+        bind:value={bemerkung}
+        placeholder="Freitext. Tipp: Mikrofon-Taste der Tastatur zum Diktieren nutzen."
+      ></textarea>
+    </label>
+  </section>
+
+  {#if fehler}<p class="meldung fehler" role="alert">{fehler}</p>{/if}
+
+  <div class="aktionen">
+    <button class="voll" onclick={speichern} disabled={speichert}>
+      {speichert ? 'Speichert …' : 'Speichern'}
+    </button>
+    <button class="sekundaer voll" onclick={onabbrechen}>Abbrechen</button>
+    {#if start}
+      <button class="sekundaer voll loeschen" onclick={loeschen}>Erfassung löschen</button>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .formular {
+    display: grid;
+    gap: 0.5rem;
+  }
+  .titel {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .titel h2 {
+    margin: 0;
+  }
+  section {
+    display: grid;
+    gap: 0.75rem;
+    padding: 1rem 0;
+    border-bottom: 1px solid #e5e7eb;
+  }
+  h3 {
+    margin: 0;
+    font-size: 1.05rem;
+  }
+  .feld {
+    display: grid;
+    gap: 0.3rem;
+    font-weight: 600;
+  }
+  .reihe {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .reihe > :global(*) {
+    flex: 1 1 10rem;
+  }
+  .auswahl {
+    display: grid;
+    gap: 0.5rem;
+  }
+  .auswahl.zwei {
+    grid-template-columns: 1fr 1fr;
+  }
+  .auswahl.drei {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .gewaehlt {
+    border-color: var(--text) !important;
+    background: var(--text) !important;
+    color: #fff !important;
+  }
+  .status {
+    min-height: 72px;
+    padding: 0 0.25rem;
+    background: #fff;
+    border: 3px solid currentColor;
+    font-size: 1.05rem;
+    line-height: 1.15;
+  }
+  .status.ok {
+    color: var(--gruen);
+  }
+  .status.schaden {
+    color: var(--rot);
+  }
+  .status.fehlt {
+    color: var(--orange);
+  }
+  .status.ok.gewaehlt {
+    background: var(--gruen) !important;
+    border-color: var(--gruen) !important;
+  }
+  .status.schaden.gewaehlt {
+    background: var(--rot) !important;
+    border-color: var(--rot) !important;
+  }
+  .status.fehlt.gewaehlt {
+    background: var(--orange) !important;
+    border-color: var(--orange) !important;
+  }
+  fieldset {
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border: 2px solid #e5e7eb;
+    border-radius: 10px;
+  }
+  legend {
+    font-weight: 700;
+    padding: 0 0.25rem;
+  }
+  .haken {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 48px;
+    cursor: pointer;
+  }
+  .haken input {
+    width: 28px;
+    height: 28px;
+    flex: none;
+    accent-color: var(--rot);
+  }
+  .fotos {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 0.5rem;
+  }
+  .fotos li {
+    position: relative;
+  }
+  .fotos img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 10px;
+    background: var(--flaeche);
+  }
+  .entfernen {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    min-height: 40px;
+    width: 40px;
+    padding: 0;
+    border-radius: 50%;
+    background: rgb(0 0 0 / 0.65);
+  }
+  .aktionen {
+    display: grid;
+    gap: 0.5rem;
+    padding-top: 1rem;
+  }
+  .loeschen {
+    color: var(--rot);
+    border-color: var(--rot);
+    margin-top: 1rem;
+  }
+</style>

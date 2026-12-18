@@ -1,33 +1,170 @@
 :root {
   --rot: #c4161c;
+  --rot-dunkel: #8f0f14;
   --gruen: #1e7d32;
+  --orange: #b45309;
+  --grau: #4b5563;
   --text: #111;
   --hintergrund: #fff;
-  --rand: #ccc;
+  --flaeche: #f3f4f6;
+  --rand: #9ca3af;
+  /* Content width: full width on phones, readable column on desktop. */
+  --breite: 760px;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 18px;
   line-height: 1.4;
   color: var(--text);
   background: var(--hintergrund);
   -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+}
 
 body {
   margin: 0;
   min-height: 100dvh;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+
+h2 {
+  font-size: 1.2rem;
+  margin: 1.5rem 0 0.5rem;
 }
 
 button {
   font: inherit;
-  min-height: 56px;
+  min-height: 52px;
   padding: 0 1.25rem;
-  border: 0;
+  border: 2px solid transparent;
   border-radius: 12px;
   background: var(--rot);
   color: #fff;
   font-weight: 700;
   cursor: pointer;
+  touch-action: manipulation;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.sekundaer {
+  background: #fff;
+  color: var(--text);
+  border-color: var(--rand);
+}
+button.klein {
+  min-height: 44px;
+  padding: 0 0.9rem;
+  font-size: 0.9rem;
+}
+button.voll {
+  width: 100%;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+.dateiknopf:focus-within {
+  outline: 3px solid #2563eb;
+  outline-offset: 2px;
+}
+
+input[type='text'],
+input[type='search'],
+select,
+textarea {
+  font: inherit;
+  width: 100%;
+  min-height: 52px;
+  padding: 0.6rem 0.75rem;
+  border: 2px solid var(--rand);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--text);
+}
+textarea {
+  min-height: 6rem;
+  resize: vertical;
+}
+
+label.feld {
+  display: grid;
+  gap: 0.3rem;
+  font-weight: 600;
+}
+
+/* File inputs styled as buttons (the real input stays accessible but invisible). */
+.dateiknopf {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 0 1.25rem;
+  border-radius: 12px;
+  background: var(--rot);
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+}
+.dateiknopf.sekundaer {
+  background: #fff;
+  color: var(--text);
+  border: 2px solid var(--rand);
+}
+.dateiknopf input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  cursor: pointer;
+}
+
+.meldung {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 10px;
+  border-left: 6px solid var(--grau);
+  background: var(--flaeche);
+}
+.meldung.fehler {
+  border-color: var(--rot);
+  background: #fde8e8;
+}
+.meldung.warnung {
+  border-color: var(--orange);
+  background: #fff4e5;
+}
+.meldung.erfolg {
+  border-color: var(--gruen);
+  background: #e7f5e9;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #fff;
+  background: var(--grau);
+  white-space: nowrap;
+}
+.badge.ok {
+  background: var(--gruen);
+}
+.badge.schaden {
+  background: var(--rot);
+}
+.badge.fehlt {
+  background: var(--orange);
+}
+
+.leise {
+  color: var(--grau);
+  font-size: 0.9rem;
 }
