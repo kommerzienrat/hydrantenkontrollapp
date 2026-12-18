@@ -2,6 +2,7 @@
   // Last map view, kept across tab switches (e.g. map -> form -> map) for this
   // page session, so returning does not jump back to the overview.
   let letzteAnsicht = null
+  let letzteFilter = { jahr: String(new Date().getFullYear()), status: '' }
 </script>
 
 <script>
@@ -33,8 +34,11 @@
   let standortFehler = $state('')
   let zerstoert = false
 
-  let filterJahr = $state(String(new Date().getFullYear()))
-  let filterStatus = $state('')
+  let filterJahr = $state(letzteFilter.jahr)
+  let filterStatus = $state(letzteFilter.status)
+  $effect(() => {
+    letzteFilter = { jahr: filterJahr, status: filterStatus }
+  })
 
   let jahre = $derived(
     [...new Set([String(new Date().getFullYear()), ...erfassungen.map(jahrVon)])].sort().reverse(),
@@ -70,8 +74,9 @@
       attribution:
         '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende',
     })
+      // Reset per load cycle, so a single loaded tile does not hide failures.
+      .on('loading', () => (kachelFehler = false))
       .on('tileerror', () => (kachelFehler = true))
-      .on('tileload', () => (kachelFehler = false))
       .addTo(karte)
     ebene = L.layerGroup().addTo(karte)
     standortEbene = L.layerGroup().addTo(karte)
