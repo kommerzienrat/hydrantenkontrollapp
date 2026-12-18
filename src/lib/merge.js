@@ -12,40 +12,63 @@ export function fuerExport(erfassung) {
 }
 
 /**
+ * Timestamp for a new version of a record: now, but always strictly later
+ * than the previous version. Otherwise an edit on a device whose clock is
+ * behind would lose against the older version during merge.
+ * @param {string|undefined} vorher previous "geaendert" (ISO) or undefined
+ */
+export function naechsterZeitstempel(vorher, jetzt = Date.now()) {
+  const alt = vorher ? Date.parse(vorher) : NaN
+  return new Date(Number.isNaN(alt) ? jetzt : Math.max(jetzt, alt + 1)).toISOString()
+}
+
+/**
  * Decide what to do with incoming records.
  *
  * Rule: records are matched by "id". The version with the later "geaendert"
  * timestamp wins (last writer wins); equal timestamps count as unchanged.
  * Tombstones ("geloescht") are records like any other, so a later deletion
- * overrides an earlier edit and vice versa.
+ * overrides an earlier edit and vice versa. If a file contains the same id
+ * twice, the later timestamp wins as well.
  *
  * Imported records keep "exportiertStand" equal to "geaendert": data that came
  * from another device does not count as "not yet exported" here.
  *
+ * Counters: "neu"/"aktualisiert" count active records only, incoming deletions
+ * are counted in "geloescht".
+ *
  * @param {Map<string, object>} lokal local records by id
  * @param {object[]} eingehend records from the import file
- * @returns {{ uebernehmen: object[], neu: number, aktualisiert: number, unveraendert: number, ungueltig: number }}
+ * @returns {{ uebernehmen: object[], neu: number, aktualisiert: number, geloescht: number, unveraendert: number, ungueltig: number }}
  */
 export function zusammenfuehren(lokal, eingehend) {
-  const ergebnis = { uebernehmen: [], neu: 0, aktualisiert: 0, unveraendert: 0, ungueltig: 0 }
+  const ergebnis = { neu: 0, aktualisiert: 0, geloescht: 0, unveraendert: 0, ungueltig: 0 }
+  const stand = new Map(lokal)
+  const gewinner = new Map()
   for (const roh of eingehend) {
     const e = normalisiere(roh)
     if (!e) {
       ergebnis.ungueltig++
       continue
     }
-    const vorhanden = lokal.get(e.id)
-    if (!vorhanden) {
-      ergebnis.neu++
-    } else if (e.geaendert > vorhanden.geaendert) {
-      ergebnis.aktualisiert++
-    } else {
-      ergebnis.unveraendert++
+    const vorhanden = stand.get(e.id)
+    if (vorhanden && e.geaendert <= vorhanden.geaendert) {
+      if (!gewinner.has(e.id)) ergebnis.unveraendert++
       continue
     }
-    ergebnis.uebernehmen.push({ ...fuerExport(e), exportiertStand: e.geaendert })
+    const neu = { ...fuerExport(e), exportiertStand: e.geaendert }
+    stand.set(e.id, neu)
+    gewinner.set(e.id, neu)
   }
-  return ergebnis
+  for (const e of gewinner.values()) {
+    const alt = lokal.get(e.id)
+    if (e.geloescht) {
+      if (!alt?.geloescht) ergebnis.geloescht++
+      else ergebnis.unveraendert++
+    } else if (!alt || alt.geloescht) ergebnis.neu++
+    else ergebnis.aktualisiert++
+  }
+  return { ...ergebnis, uebernehmen: [...gewinner.values()] }
 }
 
 /** ISO string in UTC ("Z"), so that string comparison equals time order. */
@@ -86,6 +109,11 @@ export function normalisiere(e) {
   }
 }
 
+/** Calendar year of a record in local time (as shown in the list). */
+export function jahrVon(e) {
+  return String(new Date(e.zeitpunkt).getFullYear())
+}
+
 /**
  * Group active records by hydrant number and year to find hydrants that were
  * inspected more than once in the same year.
@@ -95,7 +123,7 @@ export function doppelpruefungen(erfassungen) {
   const gruppen = new Map()
   for (const e of erfassungen) {
     if (e.geloescht || !e.hydrantNr) continue
-    const key = `${normNr(e.hydrantNr)}|${e.zeitpunkt.slice(0, 4)}`
+    const key = `${normNr(e.hydrantNr)}|${jahrVon(e)}`
     if (!gruppen.has(key)) gruppen.set(key, [])
     gruppen.get(key).push(e.id)
   }
@@ -106,4 +134,66 @@ export function doppelpruefungen(erfassungen) {
 
 export function normNr(nr) {
   return String(nr).trim().toUpperCase().replace(/\s+/g, '')
+}
+
+/**
+ * Radius for "probably the same hydrant". Phone GPS is typically off by
+ * 5 to 15 m, while hydrants in built-up areas are usually 80 to 150 m apart.
+ */
+export const NAEHE_METER = 20
+
+/** Great-circle distance in metres (haversine). */
+export function entfernungMeter(a, b) {
+  const r = 6371000
+  const rad = Math.PI / 180
+  const dLat = (b.lat - a.lat) * rad
+  const dLon = (b.lon - a.lon) * rad
+  const h =
+    Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2
+  return 2 * r * Math.asin(Math.sqrt(h))
+}
+
+/**
+ * Active records within NAEHE_METER of a position, nearest first.
+ * @param {{lat: number, lon: number}} position
+ * @param {object[]} erfassungen
+ * @param {string} [ohneId] record to leave out (the one being edited)
+ * @returns {{ erfassung: object, meter: number }[]}
+ */
+export function inDerNaehe(position, erfassungen, ohneId) {
+  if (!position) return []
+  return erfassungen
+    .filter((e) => !e.geloescht && e.position && e.id !== ohneId)
+    .map((e) => ({ erfassung: e, meter: entfernungMeter(position, e.position) }))
+    .filter((x) => x.meter <= NAEHE_METER)
+    .sort((a, b) => a.meter - b.meter)
+}
+
+/**
+ * Possible duplicates by position: records of the same year within
+ * NAEHE_METER of each other whose hydrant numbers do not match (missing or
+ * different number). Same numbers are already covered by doppelpruefungen().
+ * Only a hint for the user, nothing is merged automatically.
+ * @returns {Map<string, { nr: string, meter: number }>} id -> nearest such neighbour
+ */
+export function naheDuplikate(erfassungen) {
+  const mitPos = erfassungen.filter((e) => !e.geloescht && e.position)
+  const treffer = new Map()
+  const merke = (e, andere, meter) => {
+    const alt = treffer.get(e.id)
+    if (!alt || meter < alt.meter) treffer.set(e.id, { nr: andere.hydrantNr, meter })
+  }
+  for (let i = 0; i < mitPos.length; i++) {
+    for (let j = i + 1; j < mitPos.length; j++) {
+      const a = mitPos[i]
+      const b = mitPos[j]
+      if (jahrVon(a) !== jahrVon(b)) continue
+      if (a.hydrantNr && b.hydrantNr && normNr(a.hydrantNr) === normNr(b.hydrantNr)) continue
+      const meter = entfernungMeter(a.position, b.position)
+      if (meter > NAEHE_METER) continue
+      merke(a, b, meter)
+      merke(b, a, meter)
+    }
+  }
+  return treffer
 }

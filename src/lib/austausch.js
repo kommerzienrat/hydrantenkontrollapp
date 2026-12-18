@@ -147,6 +147,7 @@ export async function importiereZip(datei) {
     erfasser: daten.erfasser ?? '',
     neu: ergebnis.neu,
     aktualisiert: ergebnis.aktualisiert,
+    geloescht: ergebnis.geloescht,
     unveraendert: ergebnis.unveraendert,
     ungueltig: ergebnis.ungueltig,
     fotos: neueFotos.length,

@@ -7,7 +7,7 @@
   import { istUnexportiert } from './lib/austausch.js'
   import { alleErfassungen } from './lib/db.js'
   import { ladeEinstellungen, speichereEinstellungen } from './lib/geraet.js'
-  import { doppelpruefungen } from './lib/merge.js'
+  import { doppelpruefungen, naheDuplikate } from './lib/merge.js'
 
   let einstellungen = $state(ladeEinstellungen())
   let alle = $state([])
@@ -22,6 +22,7 @@
     alle.filter((e) => !e.geloescht).sort((a, b) => b.zeitpunkt.localeCompare(a.zeitpunkt)),
   )
   let doppelt = $derived(doppelpruefungen(alle))
+  let nahe = $derived(naheDuplikate(alle))
   let unexportiert = $derived(alle.filter(istUnexportiert).length)
 
   async function neuLaden() {
@@ -102,6 +103,7 @@
   {:else if ansicht === 'formular'}
     <Formular
       erfassung={bearbeiten}
+      {erfassungen}
       {einstellungen}
       ongespeichert={async () => {
         await neuLaden()
@@ -113,6 +115,7 @@
     <Liste
       {erfassungen}
       {doppelt}
+      {nahe}
       {unexportiert}
       {einstellungen}
       onnamen={(erfasser) => einstellungenAendern({ erfasser })}

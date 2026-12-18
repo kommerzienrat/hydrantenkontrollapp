@@ -9,9 +9,10 @@
     verkleinereFoto,
   } from '../lib/geraet.js'
   import { SCHAEDEN, STATUS, TYPEN, schadensGruppen } from '../lib/katalog.js'
+  import { inDerNaehe, jahrVon, naechsterZeitstempel } from '../lib/merge.js'
 
-  /** @type {{ erfassung: object|null, einstellungen: object, ongespeichert: () => void, onabbrechen: () => void }} */
-  let { erfassung, einstellungen, ongespeichert, onabbrechen } = $props()
+  /** @type {{ erfassung: object|null, erfassungen: object[], einstellungen: object, ongespeichert: () => void, onabbrechen: () => void }} */
+  let { erfassung, erfassungen, einstellungen, ongespeichert, onabbrechen } = $props()
 
   // The form edits a copy; nothing is written until "Speichern".
   const start = untrack(() => erfassung) ?? null
@@ -40,6 +41,16 @@
   let zerstoert = false
 
   let gruppen = $derived(schadensGruppen(typ))
+  // Other records near the current position: hint against duplicates and a
+  // shortcut to reuse number, type and street from an earlier inspection.
+  let naheliegend = $derived(inDerNaehe(position, erfassungen, start?.id))
+  const diesesJahr = jahrVon({ zeitpunkt: start?.zeitpunkt ?? new Date().toISOString() })
+
+  function uebernehmen(e) {
+    hydrantNr = e.hydrantNr || hydrantNr
+    typ = e.typ || typ
+    strasse = e.strasse || strasse
+  }
 
   /** Object URL for a blob, or null if the form was closed meanwhile. */
   function vorschau(blob) {
@@ -73,16 +84,17 @@
     fotos.forEach((f) => URL.revokeObjectURL(f.url))
   })
 
-  async function positionErfassen() {
+  // Running GPS request; saving waits for it so the position is not lost.
+  let gpsAuftrag = null
+
+  function positionErfassen() {
     gpsLaeuft = true
     gpsFehler = ''
-    try {
-      position = await holePosition()
-    } catch (err) {
-      gpsFehler = err.message
-    } finally {
-      gpsLaeuft = false
-    }
+    gpsAuftrag = holePosition()
+      .then((p) => (position = p))
+      .catch((err) => (gpsFehler = err.message))
+      .finally(() => (gpsLaeuft = false))
+    return gpsAuftrag
   }
 
   async function fotosHinzufuegen(event) {
@@ -113,6 +125,11 @@
 
   async function speichern() {
     fehler = ''
+    if (gpsLaeuft) {
+      speichert = true
+      await gpsAuftrag
+      speichert = false
+    }
     if (!status) {
       fehler = 'Bitte Befund wählen: OK, Schaden oder nicht auffindbar.'
       return
@@ -133,7 +150,7 @@
       zeitpunkt: start?.zeitpunkt ?? jetzt,
       erfasser: start?.erfasser ?? einstellungen.erfasser,
       geraet: start?.geraet ?? einstellungen.geraet,
-      geaendert: jetzt,
+      geaendert: naechsterZeitstempel(start?.geaendert),
       geaendertVon: einstellungen.erfasser,
       hydrantNr: hydrantNr.trim(),
       typ,
@@ -170,7 +187,7 @@
       zeitpunkt: start.zeitpunkt,
       hydrantNr: start.hydrantNr,
       erfasser: start.erfasser,
-      geaendert: new Date().toISOString(),
+      geaendert: naechsterZeitstempel(start.geaendert),
       geaendertVon: einstellungen.erfasser,
       geloescht: true,
       fotoIds: [],
@@ -234,6 +251,20 @@
       <p class="leise">Keine Position gespeichert.</p>
     {/if}
     {#if gpsFehler}<p class="meldung fehler">{gpsFehler}</p>{/if}
+    {#each naheliegend as { erfassung: n, meter } (n.id)}
+      <div class="meldung {jahrVon(n) === diesesJahr ? 'warnung' : ''}">
+        {#if jahrVon(n) === diesesJahr}
+          <strong>Schon erfasst?</strong> In {Math.round(meter)} m Entfernung wurde {jahrVon(n)}
+        {:else}
+          In {Math.round(meter)} m Entfernung wurde {jahrVon(n)}
+        {/if}
+        {n.hydrantNr ? `Nr. ${n.hydrantNr}` : 'ein Hydrant ohne Nummer'}{n.strasse ? ` (${n.strasse})` : ''}
+        erfasst{n.erfasser ? ` von ${n.erfasser}` : ''}.
+        {#if (n.hydrantNr && n.hydrantNr !== hydrantNr) || (n.typ && !typ) || (n.strasse && !strasse)}
+          <button class="sekundaer klein" onclick={() => uebernehmen(n)}>Nummer, Typ und Straße übernehmen</button>
+        {/if}
+      </div>
+    {/each}
     {#if position && position.genauigkeit > 50}
       <p class="meldung warnung">Ungenau. Unter freiem Himmel erneut erfassen.</p>
     {/if}
@@ -327,7 +358,7 @@
 
   <div class="aktionen">
     <button class="voll" onclick={speichern} disabled={speichert}>
-      {speichert ? 'Speichert …' : 'Speichern'}
+      {speichert ? (gpsLaeuft ? 'Warte auf GPS …' : 'Speichert …') : 'Speichern'}
     </button>
     <button class="sekundaer voll" onclick={onabbrechen}>Abbrechen</button>
     {#if start}
@@ -337,6 +368,10 @@
 </div>
 
 <style>
+  .meldung button {
+    display: block;
+    margin-top: 0.5rem;
+  }
   .formular {
     display: grid;
     gap: 0.5rem;

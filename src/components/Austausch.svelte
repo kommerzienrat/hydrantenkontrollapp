@@ -39,6 +39,17 @@
         exportMeldung = { art: 'warnung', text: 'Teilen abgebrochen, nichts als exportiert markiert.' }
         return
       }
+      // A fallback download cannot report success (e.g. iOS after a failed
+      // share), so let the user confirm before records count as exported.
+      if (
+        weg === 'heruntergeladen' &&
+        !confirm(
+          `Wurde die Datei "${ergebnis.datei.name}" gespeichert?\n\nOK: als exportiert markieren.\nAbbrechen: Erfassungen bleiben als "nicht exportiert" stehen.`,
+        )
+      ) {
+        exportMeldung = { art: 'warnung', text: 'Nicht als exportiert markiert. Bitte erneut exportieren.' }
+        return
+      }
       await markiereExportiert(ergebnis.stand)
       onexportiert()
       await ongeaendert()
@@ -75,6 +86,18 @@
     laeuft = ''
   }
 
+  function zusammenfassung(r) {
+    return [
+      `${r.neu} neu`,
+      `${r.aktualisiert} aktualisiert`,
+      r.geloescht && `${r.geloescht} gelöscht`,
+      `${r.unveraendert} bereits vorhanden`,
+      `${r.fotos} Fotos`,
+    ]
+      .filter(Boolean)
+      .join(', ')
+  }
+
   function csvLaden() {
     ladeHerunter(erstelleCsv(erfassungen, doppelt), `hydranten_${dateiDatum()}.csv`)
   }
@@ -85,6 +108,8 @@
       const blob = await erstelleFotoZip(erfassungen)
       if (blob) ladeHerunter(blob, `hydranten_fotos_${dateiDatum()}.zip`)
       else exportMeldung = { art: 'warnung', text: 'Keine Fotos vorhanden.' }
+    } catch (err) {
+      exportMeldung = { art: 'fehler', text: 'Foto-ZIP fehlgeschlagen: ' + err.message }
     } finally {
       laeuft = ''
     }
@@ -150,8 +175,7 @@
   {#each importErgebnisse as r, i (i)}
     {#if r.ok}
       <p class="meldung erfolg">
-        <strong>{r.datei}</strong>{r.erfasser ? ` (${r.erfasser})` : ''}: {r.neu} neu,
-        {r.aktualisiert} aktualisiert, {r.unveraendert} bereits vorhanden, {r.fotos} Fotos.
+        <strong>{r.datei}</strong>{r.erfasser ? ` (${r.erfasser})` : ''}: {zusammenfassung(r)}.
         {#if r.fotosFehlen}<br />⚠ {r.fotosFehlen} Fotos fehlen in der Datei.{/if}
         {#if r.ungueltig}<br />⚠ {r.ungueltig} ungültige Einträge übersprungen.{/if}
       </p>

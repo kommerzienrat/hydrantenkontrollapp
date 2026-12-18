@@ -1,10 +1,12 @@
 <script>
   import { lokalesDatum } from '../lib/geraet.js'
   import { STATUS } from '../lib/katalog.js'
+  import { jahrVon } from '../lib/merge.js'
 
   let {
     erfassungen,
     doppelt,
+    nahe,
     unexportiert,
     einstellungen,
     onnamen,
@@ -19,20 +21,22 @@
   let name = $state('')
 
   let jahre = $derived(
-    [...new Set([String(new Date().getFullYear()), ...erfassungen.map((e) => e.zeitpunkt.slice(0, 4))])]
+    [...new Set([String(new Date().getFullYear()), ...erfassungen.map(jahrVon)])]
       .sort()
       .reverse(),
   )
 
   let imJahr = $derived(
-    filterJahr ? erfassungen.filter((e) => e.zeitpunkt.startsWith(filterJahr)) : erfassungen,
+    filterJahr ? erfassungen.filter((e) => jahrVon(e) === filterJahr) : erfassungen,
   )
 
   let gefiltert = $derived.by(() => {
     const q = suche.trim().toLowerCase()
     return imJahr.filter(
       (e) =>
-        (!filterStatus || (filterStatus === 'doppelt' ? doppelt.has(e.id) : e.status === filterStatus)) &&
+        (!filterStatus || (filterStatus === 'doppelt'
+          ? doppelt.has(e.id) || nahe.has(e.id)
+          : e.status === filterStatus)) &&
         (!q ||
           [e.hydrantNr, e.strasse, e.bemerkung, e.erfasser, ...(e.schaeden ?? [])]
             .join(' ')
@@ -102,7 +106,7 @@
     <select bind:value={filterStatus} aria-label="Befund">
       <option value="">Alle Befunde</option>
       {#each STATUS as s (s.wert)}<option value={s.wert}>{s.label}</option>{/each}
-      <option value="doppelt">Doppelt geprüft</option>
+      <option value="doppelt">Doppelt / in der Nähe</option>
     </select>
   </div>
 
@@ -133,6 +137,12 @@
             </span>
             {#if doppelt.has(e.id)}
               <span class="zeile doppelt">⚠ Dieser Hydrant wurde in diesem Jahr mehrfach erfasst</span>
+            {:else if nahe.has(e.id)}
+              <span class="zeile doppelt">
+                ⚠ Nur {Math.round(nahe.get(e.id).meter)} m von
+                {nahe.get(e.id).nr ? `Nr. ${nahe.get(e.id).nr}` : 'einer Erfassung ohne Nummer'} entfernt:
+                derselbe Hydrant?
+              </span>
             {/if}
           </button>
         </li>
