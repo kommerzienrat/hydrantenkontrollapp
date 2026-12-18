@@ -39,7 +39,7 @@
         exportMeldung = { art: 'warnung', text: 'Teilen abgebrochen, nichts als exportiert markiert.' }
         return
       }
-      await markiereExportiert(ergebnis.ids)
+      await markiereExportiert(ergebnis.stand)
       onexportiert()
       await ongeaendert()
       const groesse = ergebnis.datei.size < 1e6 ? `${Math.ceil(ergebnis.datei.size / 1e3)} KB` : `${(ergebnis.datei.size / 1e6).toFixed(1)} MB`
@@ -130,6 +130,7 @@
     ondrop={(e) => {
       e.preventDefault()
       ziehen = false
+      if (laeuft) return
       importieren(e.dataTransfer.files)
     }}
   >

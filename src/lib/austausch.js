@@ -2,7 +2,6 @@ import JSZip from 'jszip'
 import {
   alleErfassungen,
   holeFoto,
-  loescheFotos,
   speichereMehrere,
   vorhandeneFotoIds,
 } from './db.js'
@@ -35,7 +34,8 @@ function dateiTeil(text) {
 /**
  * Build an export ZIP.
  * @param {{ nurNeue: boolean, erfasser: string, geraet: string }} opt
- * @returns {Promise<{ datei: File, ids: string[], anzahl: number } | null>} null if nothing to export
+ * @returns {Promise<{ datei: File, stand: Map<string, string>, anzahl: number } | null>} null if nothing to export;
+ *   "stand" maps each exported id to the "geaendert" value that went into the file
  */
 export async function erstelleExport({ nurNeue, erfasser, geraet }) {
   const alle = await alleErfassungen()
@@ -70,7 +70,7 @@ export async function erstelleExport({ nurNeue, erfasser, geraet }) {
   const name = `hydranten_${dateiTeil(erfasser)}_${dateiDatum(jetzt)}_${zeit}.zip`
   return {
     datei: new File([blob], name, { type: 'application/zip' }),
-    ids: auswahl.map((e) => e.id),
+    stand: new Map(auswahl.map((e) => [e.id, e.geaendert])),
     anzahl: auswahl.filter((e) => !e.geloescht).length,
   }
 }
@@ -94,7 +94,7 @@ export async function importiereZip(datei) {
   } catch {
     throw new Error(`${datei.name}: daten.json ist beschädigt.`)
   }
-  if (daten.format !== FORMAT || !Array.isArray(daten.erfassungen)) {
+  if (!daten || daten.format !== FORMAT || !Array.isArray(daten.erfassungen)) {
     throw new Error(`${datei.name}: unbekanntes Format.`)
   }
   if (daten.formatVersion > FORMAT_VERSION) {
@@ -126,8 +126,21 @@ export async function importiereZip(datei) {
     for (const id of alt?.fotoIds ?? []) if (!neueIds.includes(id)) zuLoeschen.push(id)
   }
 
-  await speichereMehrere(ergebnis.uebernehmen, neueFotos)
-  if (zuLoeschen.length) await loescheFotos(zuLoeschen)
+  // Backfill: records that are unchanged here but miss photos locally (an
+  // earlier file lacked them) get the photos from this file.
+  const uebernommen = new Set(ergebnis.uebernehmen.map((e) => e.id))
+  for (const e of lokalListe) {
+    if (e.geloescht || uebernommen.has(e.id)) continue
+    for (const id of e.fotoIds ?? []) {
+      if (vorhanden.has(id) || neueFotos.some((f) => f.id === id)) continue
+      const eintrag = zip.file(`fotos/${id}.jpg`)
+      if (!eintrag) continue
+      const blob = await eintrag.async('blob')
+      neueFotos.push({ id, erfassungId: e.id, blob: new Blob([blob], { type: 'image/jpeg' }) })
+    }
+  }
+
+  await speichereMehrere(ergebnis.uebernehmen, neueFotos, zuLoeschen)
 
   return {
     datei: datei.name,
@@ -163,7 +176,10 @@ const CSV_SPALTEN = [
  */
 export function erstelleCsv(erfassungen, doppelt) {
   const zelle = (v) => {
-    const s = v == null ? '' : String(v)
+    let s = v == null ? '' : String(v)
+    // Free text from any phone ends up here: stop Excel from evaluating it as a
+    // formula. Plain numbers such as negative coordinates stay untouched.
+    if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(,\d+)?$/.test(s)) s = "'" + s
     return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
   const kopf = [...CSV_SPALTEN.map(([n]) => n), 'Doppelprüfung']

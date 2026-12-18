@@ -28,8 +28,9 @@ export function fuerExport(erfassung) {
  */
 export function zusammenfuehren(lokal, eingehend) {
   const ergebnis = { uebernehmen: [], neu: 0, aktualisiert: 0, unveraendert: 0, ungueltig: 0 }
-  for (const e of eingehend) {
-    if (!istGueltig(e)) {
+  for (const roh of eingehend) {
+    const e = normalisiere(roh)
+    if (!e) {
       ergebnis.ungueltig++
       continue
     }
@@ -47,15 +48,42 @@ export function zusammenfuehren(lokal, eingehend) {
   return ergebnis
 }
 
-function istGueltig(e) {
-  return (
-    e &&
-    typeof e === 'object' &&
-    typeof e.id === 'string' &&
-    e.id.length > 0 &&
-    typeof e.geaendert === 'string' &&
-    Array.isArray(e.fotoIds ?? [])
-  )
+/** ISO string in UTC ("Z"), so that string comparison equals time order. */
+function isoZeit(wert) {
+  if (typeof wert !== 'string') return null
+  const ms = Date.parse(wert)
+  return Number.isNaN(ms) ? null : new Date(ms).toISOString()
+}
+
+/**
+ * Validate an incoming record and normalise its timestamps.
+ * @returns {object|null} null if the record is unusable
+ */
+export function normalisiere(e) {
+  if (!e || typeof e !== 'object' || typeof e.id !== 'string' || !e.id) return null
+  const geaendert = isoZeit(e.geaendert)
+  const zeitpunkt = isoZeit(e.zeitpunkt)
+  const fotoIds = e.fotoIds ?? []
+  if (!geaendert || !zeitpunkt) return null
+  if (!Array.isArray(fotoIds) || !fotoIds.every((id) => typeof id === 'string' && /^[\w-]+$/.test(id))) {
+    return null
+  }
+  const text = (v) => (v == null ? '' : String(v))
+  return {
+    ...e,
+    geaendert,
+    zeitpunkt,
+    fotoIds,
+    hydrantNr: text(e.hydrantNr),
+    strasse: text(e.strasse),
+    bemerkung: text(e.bemerkung),
+    schaeden: Array.isArray(e.schaeden) ? e.schaeden.map(String) : [],
+    position:
+      Number.isFinite(e.position?.lat) && Number.isFinite(e.position?.lon)
+        ? { ...e.position, genauigkeit: Number(e.position.genauigkeit) || 0 }
+        : null,
+    geloescht: e.geloescht === true,
+  }
 }
 
 /**

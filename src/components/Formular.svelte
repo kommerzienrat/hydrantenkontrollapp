@@ -26,6 +26,10 @@
   /** @type {{ id: string, url: string, blob?: Blob }[]} blob set only for new photos */
   let fotos = $state([])
   let entfernteFotoIds = []
+  // Photo ids referenced by the record whose blob is not on this device (e.g.
+  // missing in an imported ZIP). Kept in the record so a later import can fill them in.
+  let fehlendeFotoIds = []
+  let fotosGeladen = $state(!start?.fotoIds?.length)
   let fotoLaeuft = $state(0)
   let fotoFehler = $state('')
 
@@ -33,18 +37,41 @@
   let gpsFehler = $state('')
   let fehler = $state('')
   let speichert = $state(false)
+  let zerstoert = false
 
   let gruppen = $derived(schadensGruppen(typ))
 
+  /** Object URL for a blob, or null if the form was closed meanwhile. */
+  function vorschau(blob) {
+    return zerstoert ? null : URL.createObjectURL(blob)
+  }
+
   onMount(async () => {
-    for (const id of start?.fotoIds ?? []) {
-      const f = await holeFoto(id)
-      if (f) fotos.push({ id, url: URL.createObjectURL(f.blob) })
-    }
     if (!start && einstellungen.gpsAuto) positionErfassen()
+    try {
+      for (const id of start?.fotoIds ?? []) {
+        const f = await holeFoto(id)
+        if (!f) {
+          fehlendeFotoIds.push(id)
+          continue
+        }
+        const url = vorschau(f.blob)
+        if (!url) return
+        fotos.push({ id, url })
+      }
+    } catch (err) {
+      fotoFehler = 'Fotos konnten nicht geladen werden: ' + err.message
+      // Keep all original references; saving must not drop photos it could not show.
+      fehlendeFotoIds = (start?.fotoIds ?? []).filter((id) => !fotos.some((f) => f.id === id))
+    } finally {
+      fotosGeladen = true
+    }
   })
 
-  onDestroy(() => fotos.forEach((f) => URL.revokeObjectURL(f.url)))
+  onDestroy(() => {
+    zerstoert = true
+    fotos.forEach((f) => URL.revokeObjectURL(f.url))
+  })
 
   async function positionErfassen() {
     gpsLaeuft = true
@@ -66,7 +93,9 @@
       fotoLaeuft++
       try {
         const blob = await verkleinereFoto(datei)
-        fotos.push({ id: crypto.randomUUID(), url: URL.createObjectURL(blob), blob })
+        const url = vorschau(blob)
+        if (!url) return
+        fotos.push({ id: crypto.randomUUID(), url, blob })
       } catch (err) {
         fotoFehler = `${datei.name || 'Foto'}: ${err.message}`
       } finally {
@@ -92,7 +121,7 @@
       fehler = 'Bitte Hydranten-Nummer eintragen oder GPS-Position erfassen.'
       return
     }
-    if (fotoLaeuft > 0) {
+    if (fotoLaeuft > 0 || !fotosGeladen) {
       fehler = 'Fotos werden noch verarbeitet, bitte kurz warten.'
       return
     }
@@ -114,7 +143,7 @@
       schaeden: status === 'Schaden' ? [...schaeden] : [],
       bemerkung: bemerkung.trim(),
       position: position ? { ...position } : null,
-      fotoIds: fotos.map((f) => f.id),
+      fotoIds: [...fehlendeFotoIds, ...fotos.map((f) => f.id)],
       appVersion: __APP_VERSION__,
       geloescht: false,
     }

@@ -55,12 +55,17 @@ export async function speichereErfassung(erfassung, neueFotos = [], entfernteFot
   ])
 }
 
-/** Write several records (and photos) at once, used by the import. */
-export async function speichereMehrere(erfassungen, fotos) {
+/** Write records, add photos and delete photos in one transaction (used by the import). */
+export async function speichereMehrere(erfassungen, fotos, loeschFotoIds = []) {
   const tx = (await db()).transaction(['erfassungen', 'fotos'], 'readwrite')
   const e = tx.objectStore('erfassungen')
   const f = tx.objectStore('fotos')
-  await Promise.all([...erfassungen.map((x) => e.put(x)), ...fotos.map((x) => f.put(x)), tx.done])
+  await Promise.all([
+    ...erfassungen.map((x) => e.put(x)),
+    ...fotos.map((x) => f.put(x)),
+    ...loeschFotoIds.map((id) => f.delete(id)),
+    tx.done,
+  ])
 }
 
 export async function holeFoto(id) {
@@ -71,18 +76,17 @@ export async function vorhandeneFotoIds() {
   return new Set(await (await db()).getAllKeys('fotos'))
 }
 
-export async function loescheFotos(ids) {
-  const tx = (await db()).transaction('fotos', 'readwrite')
-  await Promise.all([...ids.map((id) => tx.store.delete(id)), tx.done])
-}
-
-/** Mark records as exported at their current change timestamp. */
-export async function markiereExportiert(ids) {
+/**
+ * Mark records as exported at the version that went into the file. Records
+ * edited after the file was built stay "not exported".
+ * @param {Map<string, string>} stand id -> "geaendert" value contained in the export
+ */
+export async function markiereExportiert(stand) {
   const tx = (await db()).transaction('erfassungen', 'readwrite')
   await Promise.all([
-    ...ids.map(async (id) => {
+    ...[...stand].map(async ([id, geaendert]) => {
       const r = await tx.store.get(id)
-      if (r) await tx.store.put({ ...r, exportiertStand: r.geaendert })
+      if (r && r.geaendert === geaendert) await tx.store.put({ ...r, exportiertStand: geaendert })
     }),
     tx.done,
   ])
