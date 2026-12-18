@@ -34,6 +34,21 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
+        // Map tiles: keep tiles the user has viewed, so known areas work
+        // offline and OSM servers see fewer requests. Only CORS responses
+        // (status 200) are cached; opaque responses would inflate storage use.
+        // No prefetching: the OSM tile policy forbids bulk downloads.
+        runtimeCaching: [
+          {
+            urlPattern: /^https:\/\/tile\.openstreetmap\.org\/.*/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'osm-kacheln',
+              expiration: { maxEntries: 1000, maxAgeSeconds: 30 * 24 * 60 * 60 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+        ],
       },
     }),
   ],

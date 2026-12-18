@@ -7,12 +7,13 @@ Live: https://kommerzienrat.github.io/hydrantenkontrollapp/
 ## Features
 
 - **Capture:** hydrant number, type (Unterflur/Überflur), street, result (OK / damage / not found), damage checklist, free text, several photos (camera or gallery).
-- **GPS:** the position is captured automatically when a new hydrant is created (can be switched off under *Einstellungen*) and can be re-captured at any time. Saving waits for a running GPS request.
+- **GPS:** the position is captured automatically when a new hydrant is created (can be switched off under *Einstellungen*) and can be re-captured at any time. Saving waits for a running GPS request (button "Ohne Position speichern" to skip; overall limit 30 s, because Firefox never answers a dismissed permission prompt).
 - **Photos** are downscaled in the browser to 1600 px on the long side, JPEG quality 80 % (`src/lib/geraet.js`).
 - **Storage:** IndexedDB in the browser (`src/lib/db.js`), settings in `localStorage`.
 - **Exchange/sync:** export as ZIP via the share sheet (fallback: download, which the user has to confirm before records count as exported). Every device can import any number of export files.
 - **Evaluation:** CSV for Excel (semicolon, UTF-8 with BOM, formula-like cells escaped), photo ZIP named `<number>_<date>_<n>.jpg`.
 - **Dark mode:** follows the system setting by default; *Einstellungen → Darstellung* can force light or dark (`src/app.css`, applied before first paint by `index.html`).
+- **Map** (tab *Karte*): Leaflet 1.9 with OpenStreetMap tiles, markers coloured by result, yellow ring for duplicate or nearby records, popup with "Öffnen", filters by year and result, "Mein Standort". Leaflet is loaded only when the tab is opened. Viewed tiles are cached by the service worker (CacheFirst, max. 1000 tiles, 30 days, CORS responses only) so known areas also work offline; there is no prefetching (OSM tile usage policy). In dark mode the tiles are shown inverted.
 
 ## Duplicates
 
@@ -56,4 +57,3 @@ Every push to `main` builds the app and publishes it to GitHub Pages via GitHub 
 ## Open points
 
 - The damage catalogue (`src/lib/katalog.js`) is a draft and needs to be agreed with the fire brigade or the water supplier.
-- Map view of all records (currently only an OpenStreetMap link per record).

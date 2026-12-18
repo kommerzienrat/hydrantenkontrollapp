@@ -86,6 +86,8 @@
 
   // Running GPS request; saving waits for it so the position is not lost.
   let gpsAuftrag = null
+  // Resolver to stop waiting for GPS when saving (set while waiting).
+  let nichtWarten = $state(null)
 
   function positionErfassen() {
     gpsLaeuft = true
@@ -127,7 +129,9 @@
     fehler = ''
     if (gpsLaeuft) {
       speichert = true
-      await gpsAuftrag
+      // Wait for the position, unless the user chooses "Ohne Position speichern".
+      await Promise.race([gpsAuftrag, new Promise((weiter) => (nichtWarten = weiter))])
+      nichtWarten = null
       // The user may have cancelled the form while waiting.
       if (zerstoert) return
       speichert = false
@@ -362,6 +366,9 @@
     <button class="voll" onclick={speichern} disabled={speichert}>
       {speichert ? (gpsLaeuft ? 'Warte auf GPS …' : 'Speichert …') : 'Speichern'}
     </button>
+    {#if speichert && gpsLaeuft && nichtWarten}
+      <button class="sekundaer voll" onclick={() => nichtWarten?.()}>Ohne Position speichern</button>
+    {/if}
     <button class="sekundaer voll" onclick={onabbrechen}>Abbrechen</button>
     {#if start}
       <button class="sekundaer voll loeschen" onclick={loeschen}>Erfassung löschen</button>

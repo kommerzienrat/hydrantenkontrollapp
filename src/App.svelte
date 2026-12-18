@@ -3,6 +3,7 @@
   import Austausch from './components/Austausch.svelte'
   import Einstellungen from './components/Einstellungen.svelte'
   import Formular from './components/Formular.svelte'
+  import Karte from './components/Karte.svelte'
   import Liste from './components/Liste.svelte'
   import { istUnexportiert } from './lib/austausch.js'
   import { alleErfassungen } from './lib/db.js'
@@ -15,6 +16,8 @@
   let fehler = $state('')
   /** 'liste' | 'austausch' | 'einstellungen' | 'formular' */
   let ansicht = $state('liste')
+  // Tab to return to when the form closes (list or map).
+  let vorher = 'liste'
   let bearbeiten = $state(null)
 
   // Active records, newest first. Tombstones are only kept for syncing.
@@ -49,6 +52,7 @@
   // The form gets its own history entry so that the Android back button
   // closes the form instead of leaving the app.
   function oeffneFormular(erfassung) {
+    if (ansicht !== 'formular') vorher = ansicht
     bearbeiten = erfassung
     ansicht = 'formular'
     history.pushState({ formular: true }, '')
@@ -57,20 +61,21 @@
 
   function schliesseFormular() {
     if (history.state?.formular) history.back()
-    else ansicht = 'liste'
+    else ansicht = vorher
   }
 
   onMount(() => {
     neuLaden()
     const zurueck = () => {
-      if (ansicht === 'formular') ansicht = 'liste'
+      if (ansicht === 'formular') ansicht = vorher
     }
     window.addEventListener('popstate', zurueck)
     return () => window.removeEventListener('popstate', zurueck)
   })
 
   const TABS = [
-    ['liste', 'Erfassungen'],
+    ['liste', 'Liste'],
+    ['karte', 'Karte'],
     ['austausch', 'Austausch'],
     ['einstellungen', 'Einstellungen'],
   ]
@@ -123,6 +128,8 @@
       onbearbeiten={oeffneFormular}
       onaustausch={() => (ansicht = 'austausch')}
     />
+  {:else if ansicht === 'karte'}
+    <Karte {erfassungen} {doppelt} {nahe} onbearbeiten={oeffneFormular} />
   {:else if ansicht === 'austausch'}
     <Austausch
       {erfassungen}

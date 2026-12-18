@@ -64,23 +64,36 @@ export async function verkleinereFoto(datei) {
 /**
  * Read the current GPS position.
  * Timeout 20 s, high accuracy, cached positions up to 10 s old are accepted.
+ * The browser timeout only starts after permission is granted, and Firefox
+ * never calls back if the permission prompt is dismissed, so there is an
+ * additional overall limit of 30 s.
  * @returns {Promise<{lat: number, lon: number, genauigkeit: number, zeitpunkt: string}>}
  */
 export function holePosition() {
   return new Promise((resolve, reject) => {
+    const notbremse = setTimeout(
+      () => reject(new Error('Keine Position erhalten. Standortfreigabe prüfen und erneut versuchen.')),
+      30000,
+    )
     if (!('geolocation' in navigator)) {
+      clearTimeout(notbremse)
       reject(new Error('Dieses Gerät bietet kein GPS im Browser an.'))
       return
     }
     navigator.geolocation.getCurrentPosition(
-      (p) =>
+      (p) => {
+        clearTimeout(notbremse)
         resolve({
           lat: Number(p.coords.latitude.toFixed(6)),
           lon: Number(p.coords.longitude.toFixed(6)),
           genauigkeit: Math.round(p.coords.accuracy),
           zeitpunkt: new Date(p.timestamp).toISOString(),
-        }),
-      (err) => reject(new Error(gpsFehlertext(err))),
+        })
+      },
+      (err) => {
+        clearTimeout(notbremse)
+        reject(new Error(gpsFehlertext(err)))
+      },
       { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 },
     )
   })
