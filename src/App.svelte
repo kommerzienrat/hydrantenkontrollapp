@@ -33,6 +33,13 @@
     geladen = true
   }
 
+  // Forced theme via <html data-theme>; "system" removes it so CSS follows the OS.
+  $effect(() => {
+    const d = einstellungen.darstellung
+    if (d === 'hell' || d === 'dunkel') document.documentElement.dataset.theme = d
+    else delete document.documentElement.dataset.theme
+  })
+
   function einstellungenAendern(neu) {
     einstellungen = { ...einstellungen, ...neu }
     speichereEinstellungen($state.snapshot(einstellungen))

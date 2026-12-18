@@ -9,6 +9,12 @@
   let dauerhaft = $state(null)
   let belegt = $state(null)
 
+  const DARSTELLUNGEN = [
+    ['system', 'System'],
+    ['hell', 'Hell'],
+    ['dunkel', 'Dunkel'],
+  ]
+
   onMount(async () => {
     standalone =
       window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
@@ -31,6 +37,20 @@
     Speichern
   </button>
 </form>
+
+<h2>Darstellung</h2>
+<div class="segmente" role="radiogroup" aria-label="Darstellung">
+  {#each DARSTELLUNGEN as [wert, label] (wert)}
+    <button
+      class="sekundaer"
+      class:gewaehlt={einstellungen.darstellung === wert}
+      role="radio"
+      aria-checked={einstellungen.darstellung === wert}
+      onclick={() => onaendern({ darstellung: wert })}>{label}</button
+    >
+  {/each}
+</div>
+<p class="leise">„System“ folgt der Einstellung des Handys bzw. PCs.</p>
 
 <h2>GPS</h2>
 <label class="schalter">
@@ -74,6 +94,16 @@
 <p class="leise version">Version {__APP_VERSION__} · Gerät {einstellungen.geraet.slice(0, 8)}</p>
 
 <style>
+  .segmente {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.5rem;
+  }
+  .gewaehlt {
+    border-color: var(--gewaehlt-bg);
+    background: var(--gewaehlt-bg);
+    color: var(--gewaehlt-text);
+  }
   .erste {
     margin-top: 0;
   }

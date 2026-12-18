@@ -185,7 +185,7 @@
 <style>
   section {
     padding-bottom: 1rem;
-    border-bottom: 1px solid #e5e7eb;
+    border-bottom: 1px solid var(--linie);
   }
   section:first-child h2 {
     margin-top: 0;
@@ -217,7 +217,7 @@
   }
   .ablage.ziehen {
     border-color: var(--rot);
-    background: #fde8e8;
+    background: var(--fehler-bg);
   }
   .ablage input {
     position: absolute;

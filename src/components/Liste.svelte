@@ -178,7 +178,7 @@
     display: grid;
     min-height: 64px;
     padding: 0.25rem;
-    background: #fff;
+    background: var(--karte);
     color: var(--text);
     border: 2px solid var(--rand);
     font-weight: 400;
@@ -191,13 +191,13 @@
     font-size: 0.8rem;
   }
   .zahl.ok strong {
-    color: var(--gruen);
+    color: var(--gruen-text);
   }
   .zahl.schaden strong {
-    color: var(--rot);
+    color: var(--rot-text);
   }
   .zahl.fehlt strong {
-    color: var(--orange);
+    color: var(--orange-text);
   }
   .zahl.aktiv {
     border-color: var(--text);
@@ -230,9 +230,9 @@
     width: 100%;
     padding: 0.75rem 1rem;
     text-align: left;
-    background: #fff;
+    background: var(--karte);
     color: var(--text);
-    border: 2px solid #e5e7eb;
+    border: 2px solid var(--linie);
     font-weight: 400;
   }
   .zeile1 {
@@ -245,11 +245,11 @@
     font-size: 1.15rem;
   }
   .schaeden {
-    color: var(--rot-dunkel);
+    color: var(--rot-text);
     font-size: 0.95rem;
   }
   .doppelt {
-    color: var(--orange);
+    color: var(--orange-text);
     font-size: 0.9rem;
     font-weight: 600;
   }

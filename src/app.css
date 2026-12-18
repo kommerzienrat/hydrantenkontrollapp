@@ -1,13 +1,31 @@
+/*
+ * Colour theme: follows the system setting by default. The "Darstellung"
+ * setting can force one theme via <html data-theme="hell|dunkel">
+ * (set early by the inline script in index.html, then by App.svelte).
+ * Fill colours (--rot, --gruen, --orange) carry white text in both themes;
+ * the *-text variants are for coloured text on the page background.
+ */
 :root {
+  color-scheme: light;
   --rot: #c4161c;
-  --rot-dunkel: #8f0f14;
   --gruen: #1e7d32;
   --orange: #b45309;
+  --rot-text: #8f0f14;
+  --gruen-text: #1e7d32;
+  --orange-text: #b45309;
   --grau: #4b5563;
   --text: #111;
   --hintergrund: #fff;
+  --karte: #fff;
   --flaeche: #f3f4f6;
+  --linie: #e5e7eb;
   --rand: #9ca3af;
+  --fokus: #2563eb;
+  --gewaehlt-bg: #111;
+  --gewaehlt-text: #fff;
+  --fehler-bg: #fde8e8;
+  --warnung-bg: #fff4e5;
+  --erfolg-bg: #e7f5e9;
   /* Content width: full width on phones, readable column on desktop. */
   --breite: 760px;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -19,8 +37,54 @@
   text-size-adjust: 100%;
 }
 
+/* Same values twice: once for "system" in dark mode, once for the forced theme. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='hell']) {
+    color-scheme: dark;
+    --rot-text: #fca5a5;
+    --gruen-text: #4ade80;
+    --orange-text: #fbbf24;
+    --grau: #b8bec9;
+    --text: #f3f4f6;
+    --hintergrund: #111418;
+    --karte: #1c2128;
+    --flaeche: #262c35;
+    --linie: #2f3640;
+    --rand: #5b6573;
+    --fokus: #60a5fa;
+    --gewaehlt-bg: #f3f4f6;
+    --gewaehlt-text: #111;
+    --fehler-bg: #3b1416;
+    --warnung-bg: #3a2608;
+    --erfolg-bg: #0f2e17;
+  }
+}
+:root[data-theme='dunkel'] {
+  color-scheme: dark;
+  --rot-text: #fca5a5;
+  --gruen-text: #4ade80;
+  --orange-text: #fbbf24;
+  --grau: #b8bec9;
+  --text: #f3f4f6;
+  --hintergrund: #111418;
+  --karte: #1c2128;
+  --flaeche: #262c35;
+  --linie: #2f3640;
+  --rand: #5b6573;
+  --fokus: #60a5fa;
+  --gewaehlt-bg: #f3f4f6;
+  --gewaehlt-text: #111;
+  --fehler-bg: #3b1416;
+  --warnung-bg: #3a2608;
+  --erfolg-bg: #0f2e17;
+}
+
 * {
   box-sizing: border-box;
+}
+
+a {
+  color: var(--fokus);
 }
 
 body {
@@ -51,7 +115,7 @@ button:disabled {
   cursor: default;
 }
 button.sekundaer {
-  background: #fff;
+  background: var(--karte);
   color: var(--text);
   border-color: var(--rand);
 }
@@ -68,7 +132,7 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 .dateiknopf:focus-within {
-  outline: 3px solid #2563eb;
+  outline: 3px solid var(--fokus);
   outline-offset: 2px;
 }
 
@@ -82,7 +146,7 @@ textarea {
   padding: 0.6rem 0.75rem;
   border: 2px solid var(--rand);
   border-radius: 10px;
-  background: #fff;
+  background: var(--karte);
   color: var(--text);
 }
 textarea {
@@ -112,7 +176,7 @@ label.feld {
   text-align: center;
 }
 .dateiknopf.sekundaer {
-  background: #fff;
+  background: var(--karte);
   color: var(--text);
   border: 2px solid var(--rand);
 }
@@ -133,15 +197,15 @@ label.feld {
 }
 .meldung.fehler {
   border-color: var(--rot);
-  background: #fde8e8;
+  background: var(--fehler-bg);
 }
 .meldung.warnung {
   border-color: var(--orange);
-  background: #fff4e5;
+  background: var(--warnung-bg);
 }
 .meldung.erfolg {
   border-color: var(--gruen);
-  background: #e7f5e9;
+  background: var(--erfolg-bg);
 }
 
 .badge {

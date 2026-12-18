@@ -11,6 +11,14 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>Hydrantenkontrolle</title>
+    <script>
+      // Apply a forced colour theme before first paint (avoids a white flash).
+      // Same storage key and values as src/lib/geraet.js and src/App.svelte.
+      try {
+        var d = JSON.parse(localStorage.getItem('hydrantenkontrolle.einstellungen') || '{}').darstellung
+        if (d === 'hell' || d === 'dunkel') document.documentElement.dataset.theme = d
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="app"></div>

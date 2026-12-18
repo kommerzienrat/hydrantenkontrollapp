@@ -353,7 +353,7 @@
     display: grid;
     gap: 0.75rem;
     padding: 1rem 0;
-    border-bottom: 1px solid #e5e7eb;
+    border-bottom: 1px solid var(--linie);
   }
   h3 {
     margin: 0;
@@ -383,43 +383,46 @@
     grid-template-columns: repeat(3, 1fr);
   }
   .gewaehlt {
-    border-color: var(--text) !important;
-    background: var(--text) !important;
-    color: #fff !important;
+    border-color: var(--gewaehlt-bg) !important;
+    background: var(--gewaehlt-bg) !important;
+    color: var(--gewaehlt-text) !important;
   }
   .status {
     min-height: 72px;
     padding: 0 0.25rem;
-    background: #fff;
+    background: var(--karte);
     border: 3px solid currentColor;
     font-size: 1.05rem;
     line-height: 1.15;
   }
   .status.ok {
-    color: var(--gruen);
+    color: var(--gruen-text);
   }
   .status.schaden {
-    color: var(--rot);
+    color: var(--rot-text);
   }
   .status.fehlt {
-    color: var(--orange);
+    color: var(--orange-text);
   }
   .status.ok.gewaehlt {
+    color: #fff !important;
     background: var(--gruen) !important;
     border-color: var(--gruen) !important;
   }
   .status.schaden.gewaehlt {
+    color: #fff !important;
     background: var(--rot) !important;
     border-color: var(--rot) !important;
   }
   .status.fehlt.gewaehlt {
+    color: #fff !important;
     background: var(--orange) !important;
     border-color: var(--orange) !important;
   }
   fieldset {
     margin: 0;
     padding: 0.5rem 0.75rem;
-    border: 2px solid #e5e7eb;
+    border: 2px solid var(--linie);
     border-radius: 10px;
   }
   legend {
@@ -474,8 +477,8 @@
     padding-top: 1rem;
   }
   .loeschen {
-    color: var(--rot);
-    border-color: var(--rot);
+    color: var(--rot-text);
+    border-color: var(--rot-text);
     margin-top: 1rem;
   }
 </style>

@@ -15,7 +15,15 @@ export function ladeEinstellungen() {
   } catch {
     gespeichert = {}
   }
-  const e = { erfasser: '', gpsAuto: true, geraet: '', letzterExport: null, ...gespeichert }
+  const e = {
+    erfasser: '',
+    gpsAuto: true,
+    // Colour theme: 'system' (default, follows the OS), 'hell' or 'dunkel'.
+    darstellung: 'system',
+    geraet: '',
+    letzterExport: null,
+    ...gespeichert,
+  }
   if (!e.geraet) {
     e.geraet = crypto.randomUUID()
     speichereEinstellungen(e)
