@@ -244,7 +244,12 @@
     const a = letzteAenderung
     const e = a && verzeichnis.find((x) => x.nr === a.nr)
     letzteAenderung = null
-    if (e) await speichern(bearbeiteEintrag(e, { position: a.vorher }, einstellungen.erfasser))
+    // The restored position gets a new time, so the undo also wins on devices
+    // that already received the moved position (merge compares "zeit"). Undo
+    // to "no position" or to a GPS or address position cannot beat the moved
+    // position there; it only works fully before the next exchange.
+    const vorher = a?.vorher ? { ...a.vorher, zeit: new Date().toISOString() } : null
+    if (e) await speichern(bearbeiteEintrag(e, { position: vorher }, einstellungen.erfasser))
   }
 
   async function speichern(eintrag) {

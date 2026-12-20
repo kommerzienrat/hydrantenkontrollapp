@@ -189,6 +189,21 @@ test('positions placed by hand or from the survey are never replaced by GPS', as
   const liste = { lat: 52.28, lon: 9.58, quelle: 'liste', zeit: '2026-03-01T00:00:00.000Z' }
   const r6 = verzeichnisZusammenfuehren(lokal, [{ ...verz[0], geaendert: '2026-03-01T00:00:00.000Z', position: liste }])
   assert.equal(r6.uebernehmen[0].position.quelle, 'liste')
+  // A newer entry version from a device with the stale survey position keeps the later move.
+  const vermessungAlt = { lat: 52.27, lon: 9.57, quelle: 'vermessung', zeit: '2025-11-01T00:00:00.000Z' }
+  const r7 = verzeichnisZusammenfuehren(lokal, [{ ...verz[0], bereich: 'C', geaendert: '2026-02-01T00:00:00.000Z', position: vermessungAlt }])
+  assert.equal(r7.uebernehmen[0].bereich, 'C')
+  assert.equal(r7.uebernehmen[0].position.quelle, 'manuell')
+  const r8 = verzeichnisZusammenfuehren(new Map([['08-1', { ...verz[0], bereich: 'C', geaendert: '2026-02-01T00:00:00.000Z', position: vermessungAlt }]]), [verz[0]])
+  assert.equal(r8.uebernehmen[0].position.quelle, 'manuell')
+  // An address lookup done later on another device never replaces a protected position.
+  const spaeteAdresse = { lat: 52.26, lon: 9.56, quelle: 'adresse', zeit: '2026-04-01T00:00:00.000Z' }
+  const r9 = verzeichnisZusammenfuehren(lokal, [{ ...verz[0], geaendert: '2026-04-01T00:00:00.000Z', position: spaeteAdresse }])
+  assert.equal(r9.uebernehmen[0].position.quelle, 'manuell')
+  // A later survey import replaces an earlier move.
+  const vermessungNeu = { ...vermessungAlt, zeit: '2026-05-01T00:00:00.000Z' }
+  const r10 = verzeichnisZusammenfuehren(lokal, [{ ...verz[0], geaendert: '2026-05-01T00:00:00.000Z', position: vermessungNeu }])
+  assert.equal(r10.uebernehmen[0].position.quelle, 'vermessung')
   // A protected position from a newer entry version wins over a local GPS one.
   const lokalGps = new Map([['08-1', { ...verz[0], position: gps }]])
   const r3 = verzeichnisZusammenfuehren(lokalGps, [{ ...verz[0], geaendert: '2026-07-01T00:00:00.000Z' }])

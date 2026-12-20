@@ -89,15 +89,18 @@ function normalisierePosition(p) {
  * The position of the older entry version should survive the merge: a newer
  * GPS fix, or a protected position that the newer version does not replace
  * on purpose (e.g. the area was changed on a device that had not received the
- * position moved on the map yet). A non-protected position replaces a
- * protected one only if it was set later (list import), never a GPS fix.
+ * position moved on the map yet). Positions are compared by when they were
+ * set ("zeit"), not by the entry version: a protected position gives way only
+ * to a position set later by a list import or by hand, never to a GPS fix or
+ * an address lookup (both are automatic or approximate).
  * @param {object|null} alt position of the losing (older) version
  * @param {object|null} neu position of the winning (newer) version
  */
 function altePositionBleibt(alt, neu) {
   if (neuereGps(alt, neu)) return true
-  if (!GESCHUETZT.includes(alt?.quelle) || GESCHUETZT.includes(neu?.quelle)) return false
-  return !neu || neu.quelle === 'gps' || !(neu.zeit > (alt.zeit ?? ''))
+  if (!GESCHUETZT.includes(alt?.quelle)) return false
+  if (!neu || neu.quelle === 'gps' || neu.quelle === 'adresse') return true
+  return (alt.zeit ?? '') > (neu.zeit ?? '')
 }
 
 /**
