@@ -29,14 +29,31 @@ export function dekodiere(bytes) {
 }
 
 /**
- * Parse CSV text into rows. The delimiter (; , or tab) is taken from the
- * first line; quoted fields may contain delimiters, quotes ("") and line breaks.
+ * Guess the delimiter (; tab ,) from the first lines: the one that occurs
+ * (outside quotes) in the most lines wins, then the one occurring most often.
+ * Several lines are looked at because a title line may come first.
+ */
+export function erkenneTrenner(text) {
+  const zeilen = text.split(/\r?\n/).filter((z) => z.trim()).slice(0, KOPF_SUCHE)
+  const ohneAnf = zeilen.map((z) => z.replace(/"[^"]*"/g, ''))
+  const wertung = (t) => {
+    const n = ohneAnf.map((z) => z.split(t).length - 1)
+    return [n.filter((x) => x > 0).length, n.reduce((a, b) => a + b, 0)]
+  }
+  return [';', '\t', ','].sort((a, b) => {
+    const [za, sa] = wertung(a)
+    const [zb, sb] = wertung(b)
+    return zb - za || sb - sa
+  })[0]
+}
+
+/**
+ * Parse CSV text into rows. Quoted fields may contain delimiters, quotes ("")
+ * and line breaks.
  * @returns {string[][]}
  */
 export function parseCsv(text) {
-  const ersteZeile = text.split(/\r?\n/, 1)[0] ?? ''
-  const zaehle = (z) => ersteZeile.split(z).length - 1
-  const trenner = [';', '\t', ','].sort((a, b) => zaehle(b) - zaehle(a))[0]
+  const trenner = erkenneTrenner(text)
   const zeilen = []
   let zeile = []
   let feld = ''
@@ -87,7 +104,7 @@ export function erkenneSpalten(kopf) {
   }
   zellen.forEach((z, i) => {
     if (!z) return
-    if (/^(haus)?(nummer|nr\.?)$|^hausnr\.?$/.test(z) && /haus/.test(z)) setze('hausnr', i)
+    if (/^haus[\s.-]*(nummer|nr\.?)$/.test(z)) setze('hausnr', i)
     else if (/stra(ß|ss)e|adresse|anschrift/.test(z)) setze('strasse', i)
     else if (/standort|lage|beschreibung/.test(z)) setze('standort', i)
     else if (/hydrant/.test(z) && /n(r|ummer)|^hydrant(en)?$|kennung|bezeichnung/.test(z)) setze('nr', i)
@@ -136,10 +153,19 @@ export function zeilenAusTabelle(tabelle) {
   for (const r of rows.slice(start)) {
     const nrAnzeige = zelle(r, 'nr')
     if (!nrAnzeige) continue
+    // Guessed columns: skip titles, notes and footers in column 1.
+    if (!kopf && !NR_MUSTER.test(nrAnzeige)) continue
     const strasse = [zelle(r, 'strasse'), zelle(r, 'hausnr')].filter(Boolean).join(' ')
-    zeilen.push({ nrAnzeige, strasse, standort: zelle(r, 'standort'), bereich: zelle(r, 'bereich').toUpperCase() })
+    zeilen.push({ nrAnzeige, strasse, standort: zelle(r, 'standort'), bereich: bereichsName(zelle(r, 'bereich')) })
   }
   return { zeilen, spalten, kopf }
+}
+
+/** Area value from a file: "Bereich a" / "Gruppe B" / "c" -> "A" / "B" / "C". */
+export function bereichsName(wert) {
+  return text(wert)
+    .replace(/^(bereich|gruppe|bezirk)\s*/i, '')
+    .toUpperCase()
 }
 
 /** File is a spreadsheet or CSV (by type or extension). */

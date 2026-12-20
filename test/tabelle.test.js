@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { dekodiere, erkenneSpalten, parseCsv, zeilenAusTabelle } from '../src/lib/tabelle.js'
+import { bereichsName, dekodiere, erkenneSpalten, erkenneTrenner, parseCsv, zeilenAusTabelle } from '../src/lib/tabelle.js'
+import { pruefeZeilen } from '../src/lib/ocrZeilen.js'
 
 // Synthetic data only (no real hydrant list in the repository).
 
@@ -58,4 +59,36 @@ test('without header, accepts a first column of hydrant numbers', () => {
 test("the app's own CSV export is readable", () => {
   const r = zeilenAusTabelle(parseCsv('Hydrant-Nr;Typ;Straße / Ort;Status\n01-1000-01-H100;Unterflur;Musterweg 3;OK\n'))
   assert.deepEqual(r.zeilen, [{ nrAnzeige: '01-1000-01-H100', strasse: 'Musterweg 3', standort: '', bereich: '' }])
+})
+
+test('delimiter found below a title line', () => {
+  assert.equal(erkenneTrenner('Hydrantenliste Musterdorf\nNr,Straße,Lage\n1,A,B\n'), ',')
+  assert.equal(erkenneTrenner('Liste, Stand 2027\nNr\tStraße\tLage\n1\tA\tB\n'), '\t')
+})
+
+test('guessed columns skip titles and footers', () => {
+  const r = zeilenAusTabelle([
+    ['Hydrantenliste'],
+    ['01-1000-01-H100', 'Musterweg 3', ''],
+    ['01-1000-02-H080', 'Musterweg 9', ''],
+    ['Stand: 2027'],
+  ])
+  assert.deepEqual(r.zeilen.map((z) => z.nrAnzeige), ['01-1000-01-H100', '01-1000-02-H080'])
+})
+
+test('house number headers with hyphen or space, area names', () => {
+  assert.deepEqual(erkenneSpalten(['Nr.', 'Straße', 'Haus-Nr.']), { nr: 0, strasse: 1, hausnr: 2 })
+  assert.deepEqual(erkenneSpalten(['Hydranten-Nr.', 'Straße', 'Haus Nr']), { nr: 0, strasse: 1, hausnr: 2 })
+  assert.equal(bereichsName('Bereich a'), 'A')
+  assert.equal(bereichsName(' gruppe B '), 'B')
+})
+
+test('OCR rows are always checked against the Wasserwerk format', () => {
+  const zeilen = [
+    { nrAnzeige: '08-6280-01-0100', strasse: 'A' },
+    { nrAnzeige: '08-6280-02-0100', strasse: 'A' },
+    { nrAnzeige: '08-6290-01-H100', strasse: 'B' },
+  ]
+  assert.equal(pruefeZeilen(zeilen, { wasserwerk: true })[0].length, 1)
+  assert.equal(pruefeZeilen(zeilen)[0].length, 0)
 })

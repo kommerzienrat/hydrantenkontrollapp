@@ -206,7 +206,7 @@ function ohneRestMarken(tokens, zeilenHoehe) {
  * differs from the majority (e.g. "98-..." instead of "08-...").
  * @returns {string[][]} hints per row
  */
-export function pruefeZeilen(zeilen) {
+export function pruefeZeilen(zeilen, { wasserwerk = false } = {}) {
   const anzahl = new Map()
   const praefixe = new Map()
   for (const z of zeilen) {
@@ -217,7 +217,9 @@ export function pruefeZeilen(zeilen) {
   const haeufig = [...praefixe].sort((a, b) => b[1] - a[1])[0]?.[0]
   // Lists from other sources (Excel/CSV) may use another number format; only
   // check the Wasserwerk pattern if most rows follow it.
-  const muster = zeilen.filter((z) => NR_MUSTER.test(z.nrAnzeige)).length >= zeilen.length / 2
+  // OCR rows always follow the Wasserwerk format (rows are only found by it),
+  // so misread numbers must be flagged however many there are.
+  const muster = wasserwerk || zeilen.filter((z) => NR_MUSTER.test(z.nrAnzeige)).length >= zeilen.length / 2
   return zeilen.map((z) => {
     const hinweise = []
     if (!z.nrAnzeige.trim()) hinweise.push('Nummer fehlt')

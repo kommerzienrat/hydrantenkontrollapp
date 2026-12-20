@@ -4,6 +4,7 @@
   import { speichereVerzeichnis } from '../lib/db.js'
   import { normNr } from '../lib/merge.js'
   import { pruefeZeilen } from '../lib/ocrZeilen.js'
+  import { bereichsName } from '../lib/tabelle.js'
   import {
     aktiveEintraege,
     bearbeiteEintrag,
@@ -24,7 +25,9 @@
   let meldung = $state('')
   /** @type {{ nrAnzeige: string, strasse: string, standort: string, bereich: string, bild: string, seite: number }[]} */
   let zeilen = $state([])
-  let hinweise = $derived(pruefeZeilen(zeilen))
+  // 'ocr' | 'tabelle': OCR rows are always checked against the Wasserwerk format.
+  let quelle = $state('ocr')
+  let hinweise = $derived(pruefeZeilen(zeilen, { wasserwerk: quelle === 'ocr' }))
   let mitHinweis = $derived(hinweise.filter((h) => h.length).length)
   let nurHinweise = $state(false)
   // Show the area column only if the imported file had one.
@@ -49,6 +52,7 @@
       if (istTabelle(datei) || /\.xls$/i.test(datei.name)) {
         fortschritt = 'Lese Tabelle …'
         const t = await liesTabelle(datei)
+        quelle = 'tabelle'
         zeilen = t.zeilen.map((z) => ({ ...z, bild: '', seite: 0 }))
         if (!zeilen.length) {
           fehler =
@@ -66,6 +70,7 @@
         return
       }
       const { liesListe } = await import('../lib/ocr.js')
+      quelle = 'ocr'
       const gelesen = await liesListe(datei, (t) => (fortschritt = t))
       zeilen = gelesen.map(({ nrAnzeige, strasse, standort, bild, seite }) => ({
         nrAnzeige,
@@ -111,7 +116,7 @@
       const nr = normNr(z.nrAnzeige)
       const alt = neu.get(nr) ?? proNr.get(nr)
       const aenderung = { nrAnzeige: z.nrAnzeige.trim(), strasse: z.strasse.trim(), standort: z.standort.trim() }
-      const bereich = (z.bereich ?? '').trim().toUpperCase()
+      const bereich = bereichsName(z.bereich ?? '')
       if (bereich) aenderung.bereich = bereich
       if (
         alt &&
