@@ -105,8 +105,9 @@ export function erkenneSpalten(kopf) {
   }
   zellen.forEach((z, i) => {
     if (!z) return
-    if (/^(breite|breitengrad|lat|latitude|geogr\.? breite)$/.test(z)) setze('lat', i)
-    else if (/^(länge|laenge|längengrad|laengengrad|lon|lng|longitude|geogr\.? länge)$/.test(z)) setze('lon', i)
+    // "Breite (WGS84)", "GPS Breite", "Längengrad °" and the like; not "Leitungslänge".
+    if (/(^|[^a-zäöüß])breite(ngrad)?([^a-zäöüß]|$)|(^|[^a-z])lat(itude)?([^a-z]|$)/.test(z)) setze('lat', i)
+    else if (/(^|[^a-zäöüß])l(ä|ae)nge(ngrad)?([^a-zäöüß]|$)|(^|[^a-z])(lon|lng|longitude)([^a-z]|$)/.test(z)) setze('lon', i)
     else if (/^(quelle|positionsquelle|koordinatenquelle)$/.test(z)) setze('quelle', i)
     else if (/^haus[\s.-]*(nummer|nr\.?)$/.test(z)) setze('hausnr', i)
     else if (/stra(ß|ss)e|adresse|anschrift/.test(z)) setze('strasse', i)
@@ -152,7 +153,9 @@ export function zeilenAusTabelle(tabelle) {
     start = 0
     kopf = null
   }
-  const zelle = (r, rolle) => (spalten[rolle] === undefined ? '' : text(r[spalten[rolle]]))
+  // A leading apostrophe is the formula guard of csvZelle(): drop it again.
+  const zelle = (r, rolle) =>
+    spalten[rolle] === undefined ? '' : text(r[spalten[rolle]]).replace(/^'(?=[=+\-@])/, '')
   const zeilen = []
   for (const r of rows.slice(start)) {
     const nrAnzeige = zelle(r, 'nr')
@@ -170,8 +173,8 @@ export function zeilenAusTabelle(tabelle) {
 
 /** Decimal number with comma or point ("52,3012" / "52.3012"), else NaN. */
 function zahl(wert) {
-  const s = wert.replace(/\s/g, '').replace(',', '.')
-  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN
+  const s = wert.replace(/\s/g, '').replace(',', '.').replace(/°$/, '')
+  return /^[-+]?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN
 }
 
 /**

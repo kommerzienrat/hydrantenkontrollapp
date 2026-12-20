@@ -43,7 +43,7 @@
       let [erf, verz] = await Promise.all([alleErfassungen(), alleVerzeichnisEintraege()])
       // Keep GPS positions of inspections in the register itself (after
       // saving or importing records), so they survive deleted records.
-      const gps = gpsInsVerzeichnis(verz, erf, einstellungen.erfasser)
+      const gps = gpsInsVerzeichnis(verz, erf)
       if (gps.length) {
         await speichereVerzeichnis(gps)
         verz = await alleVerzeichnisEintraege()

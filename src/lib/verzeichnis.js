@@ -6,14 +6,16 @@
 //   nr         normalised hydrant number (normNr), key of the store
 //   nrAnzeige  number as printed on the form
 //   bereich    area letter ("A", "B", ...) or "" if not assigned
-//   position   { lat, lon, quelle, zeit? } or null. quelle:
-//              'gps'     taken over from an inspection on site (exact, zeit =
-//                        time of that inspection), see gpsInsVerzeichnis()
+//   position   { lat, lon, quelle, zeit } or null. quelle:
+//              'gps'     taken over from an inspection on site (exact), see
+//                        gpsInsVerzeichnis(); zeit = time of that inspection
 //              'liste'   coordinates from an imported Excel/CSV list
 //              'adresse' geocoded street address (approximate)
+//              zeit = when the position was set (missing in old entries)
 // Entries are synced like records: last "geaendert" wins, deletions are
-// tombstones. Storing the GPS position in the entry keeps it when old records
-// are deleted or a device is set up from an exported list.
+// tombstones. A GPS position is the exception: it is merged on its own (the
+// later "zeit" wins), because it is taken over automatically without a new
+// "geaendert", so it never overwrites edits made on another device.
 
 import { entfernungMeter, jahrVon, naechsterZeitstempel, normNr } from './merge.js'
 
@@ -52,6 +54,20 @@ export function normalisiereEintrag(e) {
 
 const QUELLEN = ['gps', 'liste', 'adresse']
 
+/**
+ * GPS position a should win over position b: b is missing or only an address,
+ * or a is newer.
+ */
+export function neuereGps(a, b) {
+  if (a?.quelle !== 'gps' || !a.zeit) return false
+  return !b || b.quelle === 'adresse' || a.zeit > (b.zeit ?? '')
+}
+
+/** A GPS fix taken at "zeitpunkt" should replace the stored position p. */
+function gpsErsetzt(p, zeitpunkt) {
+  return !p || p.quelle === 'adresse' || zeitpunkt > (p.zeit ?? '')
+}
+
 function normalisierePosition(p) {
   if (!Number.isFinite(p?.lat) || !Number.isFinite(p?.lon)) return null
   if (Math.abs(p.lat) > 90 || Math.abs(p.lon) > 180) return null
@@ -77,10 +93,15 @@ export function verzeichnisZusammenfuehren(lokal, eingehend) {
     }
     const vorhanden = gewinner.get(e.nr) ?? lokal.get(e.nr)
     if (vorhanden && e.geaendert <= vorhanden.geaendert) {
-      if (!gewinner.has(e.nr)) ergebnis.unveraendert++
+      // Older entry, but maybe a newer GPS position.
+      if (neuereGps(e.position, vorhanden.position)) gewinner.set(e.nr, { ...vorhanden, position: e.position })
+      else if (!gewinner.has(e.nr)) ergebnis.unveraendert++
       continue
     }
-    gewinner.set(e.nr, e)
+    gewinner.set(
+      e.nr,
+      vorhanden && neuereGps(vorhanden.position, e.position) ? { ...e, position: vorhanden.position } : e,
+    )
   }
   for (const e of gewinner.values()) {
     const alt = lokal.get(e.nr)
@@ -172,15 +193,33 @@ export function positionenProNr(erfassungen) {
  * @returns {Map<string, {lat: number, lon: number, quelle: 'gps'|'liste'|'adresse'}>}
  */
 export function positionenFuerVerzeichnis(verzeichnis, erfassungen) {
-  const gps = positionenProNr(erfassungen)
+  const gps = letzteGpsProNr(erfassungen)
   const m = new Map()
   for (const e of verzeichnis) {
     if (e.geloescht) continue
-    const g = gps.get(e.nr)
-    if (g) m.set(e.nr, { lat: g.lat, lon: g.lon, quelle: 'gps' })
+    const r = gps.get(e.nr)
+    // A list imported after the inspection (later "zeit") is kept.
+    if (r && gpsErsetzt(e.position, r.zeitpunkt)) m.set(e.nr, { lat: r.position.lat, lon: r.position.lon, quelle: 'gps' })
     else if (e.position) m.set(e.nr, { lat: e.position.lat, lon: e.position.lon, quelle: e.position.quelle || 'adresse' })
   }
   return m
+}
+
+/** Fixes less accurate than this are not kept as the hydrant's position. */
+export const GPS_MAX_UNGENAU_METER = 50
+
+/** Latest inspection with a usable GPS fix per hydrant number. */
+function letzteGpsProNr(erfassungen) {
+  const letzte = new Map()
+  for (const e of erfassungen) {
+    if (e.geloescht || !e.hydrantNr || !e.position) continue
+    if (!Number.isFinite(e.position.lat) || !Number.isFinite(e.position.lon)) continue
+    if (e.position.genauigkeit > GPS_MAX_UNGENAU_METER) continue
+    const nr = normNr(e.hydrantNr)
+    const alt = letzte.get(nr)
+    if (!alt || e.zeitpunkt > alt.zeitpunkt) letzte.set(nr, e)
+  }
+  return letzte
 }
 
 /** Below this distance a new GPS fix does not count as a change (no sync churn). */
@@ -189,37 +228,32 @@ const GPS_GLEICH_METER = 3
 /**
  * Register entries that should take over the GPS position of their latest
  * inspection, so the coordinates stay when records are deleted and travel
- * with the register (sync, export). Only newer fixes replace a stored one.
+ * with the register (sync, export). A position set later (newer GPS, list
+ * import or address lookup after the inspection) is kept. "geaendert" is not
+ * touched: the merge takes the newer GPS position on its own, and edits made
+ * on other devices in the meantime are not overwritten.
  * @param {object[]} verzeichnis all entries (tombstones are skipped)
  * @param {object[]} erfassungen all records
- * @param {string} von name of the editing person
  * @returns {object[]} new versions of the changed entries
  */
-export function gpsInsVerzeichnis(verzeichnis, erfassungen, von) {
-  const letzte = new Map()
-  for (const e of erfassungen) {
-    if (e.geloescht || !e.hydrantNr || !e.position) continue
-    if (!Number.isFinite(e.position.lat) || !Number.isFinite(e.position.lon)) continue
-    const nr = normNr(e.hydrantNr)
-    const alt = letzte.get(nr)
-    if (!alt || e.zeitpunkt > alt.zeitpunkt) letzte.set(nr, e)
-  }
+export function gpsInsVerzeichnis(verzeichnis, erfassungen) {
+  const letzte = letzteGpsProNr(erfassungen)
   const neu = []
   for (const eintrag of verzeichnis) {
     const r = letzte.get(eintrag.nr)
     if (eintrag.geloescht || !r) continue
     const p = eintrag.position
-    if (p?.quelle === 'gps' && p.zeit && p.zeit >= r.zeitpunkt) continue
+    if (!gpsErsetzt(p, r.zeitpunkt)) continue
     if (p?.quelle === 'gps' && entfernungMeter(p, r.position) < GPS_GLEICH_METER) continue
-    neu.push(
-      bearbeiteEintrag(
-        eintrag,
-        { position: { lat: r.position.lat, lon: r.position.lon, quelle: 'gps', zeit: r.zeitpunkt } },
-        von,
-      ),
-    )
+    neu.push({ ...eintrag, position: { lat: r.position.lat, lon: r.position.lon, quelle: 'gps', zeit: r.zeitpunkt } })
   }
   return neu
+}
+
+/** Same place within a metre (CSV export rounds to 6 decimals). */
+export function gleichePosition(a, b) {
+  if (!a || !b) return !a && !b
+  return a.quelle === b.quelle && entfernungMeter(a, b) < 1
 }
 
 /** Short German label of a position source. */

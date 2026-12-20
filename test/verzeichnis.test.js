@@ -76,11 +76,32 @@ test('GPS of the latest inspection is stored in the register entry', async () =>
     rec('08-6280-01-H100', '2026-05-01T10:00:00.000Z', 52.30002, 9.60002),
     rec('08-6280-01-H101', '2025-05-01T10:00:00.000Z', 52.4, 9.7), // older than the stored fix
   ]
-  const neu = gpsInsVerzeichnis(verz, erf, 'Test')
+  const neu = gpsInsVerzeichnis(verz, erf)
   assert.equal(neu.length, 1)
   assert.deepEqual(neu[0].position, { lat: 52.30002, lon: 9.60002, quelle: 'gps', zeit: '2026-05-01T10:00:00.000Z' })
+  // No new version: edits on other devices are not overwritten.
+  assert.equal(neu[0].geaendert, verz[0].geaendert)
   // Second run: nothing left to do (no sync churn).
-  assert.equal(gpsInsVerzeichnis([neu[0], verz[1], verz[2]], erf, 'Test').length, 0)
+  assert.equal(gpsInsVerzeichnis([neu[0], verz[1], verz[2]], erf).length, 0)
+  // A list imported after the inspection is kept; inaccurate fixes are ignored.
+  const liste = eintrag('08-6280-01-H102', { lat: 52.2, lon: 9.5, quelle: 'liste', zeit: '2026-06-01T00:00:00.000Z' })
+  const ungenau = { ...rec('08-6280-01-H102', '2026-07-01T00:00:00.000Z', 52.21, 9.51), position: { lat: 52.21, lon: 9.51, genauigkeit: 120 } }
+  assert.equal(gpsInsVerzeichnis([liste], [rec('08-6280-01-H102', '2026-05-01T00:00:00.000Z', 52.21, 9.51), ungenau]).length, 0)
+})
+
+test('register merge keeps the newer GPS position independent of the entry version', async () => {
+  const { verzeichnisZusammenfuehren } = await import('../src/lib/verzeichnis.js')
+  const gps = { lat: 52.3, lon: 9.6, quelle: 'gps', zeit: '2026-05-01T10:00:00.000Z' }
+  const lokal = new Map([['08-1', { nr: '08-1', nrAnzeige: '08-1', strasse: 'Alt', position: gps, geaendert: '2026-01-01T00:00:00.000Z' }]])
+  // Street edited elsewhere later, without the GPS position: street and GPS both survive.
+  const r = verzeichnisZusammenfuehren(lokal, [{ nr: '08-1', nrAnzeige: '08-1', strasse: 'Neu', geaendert: '2026-02-01T00:00:00.000Z' }])
+  assert.equal(r.uebernehmen[0].strasse, 'Neu')
+  assert.deepEqual(r.uebernehmen[0].position, gps)
+  // Same version, incoming GPS only: taken over.
+  const lokal2 = new Map([['08-1', { nr: '08-1', nrAnzeige: '08-1', strasse: 'Alt', position: null, geaendert: '2026-01-01T00:00:00.000Z' }]])
+  const r2 = verzeichnisZusammenfuehren(lokal2, [{ ...lokal.get('08-1') }])
+  assert.deepEqual(r2.uebernehmen[0].position, gps)
+  assert.equal(r2.aktualisiert, 1)
 })
 
 test('changing the street keeps a GPS position but drops an address position', async () => {

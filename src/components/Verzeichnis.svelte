@@ -10,6 +10,7 @@
     aktiveEintraege,
     bearbeiteEintrag,
     bereichsNamen,
+    gleichePosition,
     positionenFuerVerzeichnis,
   } from '../lib/verzeichnis.js'
 
@@ -130,15 +131,15 @@
       const aenderung = { nrAnzeige: z.nrAnzeige.trim(), strasse: z.strasse.trim(), standort: z.standort.trim() }
       const bereich = bereichsName(z.bereich ?? '')
       if (bereich) aenderung.bereich = bereich
-      // Coordinates only if the file has them; otherwise the stored position stays.
+      // Coordinates only if the file has them; otherwise the stored position
+      // stays. The same place (own export read back) keeps its time stamp.
       const p = z.position
-      const gleichePosition =
-        !p || (alt?.position && alt.position.lat === p.lat && alt.position.lon === p.lon && alt.position.quelle === p.quelle)
-      if (p && !gleichePosition) aenderung.position = { lat: p.lat, lon: p.lon, quelle: p.quelle }
+      const unveraendert = !p || gleichePosition(alt?.position, p)
+      if (!unveraendert) aenderung.position = { lat: p.lat, lon: p.lon, quelle: p.quelle, zeit: new Date().toISOString() }
       if (
         alt &&
         !alt.geloescht &&
-        gleichePosition &&
+        unveraendert &&
         Object.entries(aenderung).every(([k, v]) => (alt[k] ?? '') === v)
       ) {
         continue
@@ -206,7 +207,7 @@
           .filter((e) => ergebnis.positionen.has(e.nr) && aktuell(e))
           .map((e) => {
             const p = ergebnis.positionen.get(e.nr)
-            return bearbeiteEintrag(aktuell(e), { position: { lat: p.lat, lon: p.lon, quelle: 'adresse' } }, einstellungen.erfasser)
+            return bearbeiteEintrag(aktuell(e), { position: { lat: p.lat, lon: p.lon, quelle: 'adresse', zeit: new Date().toISOString() } }, einstellungen.erfasser)
           }),
       )
       if (abbruch) {

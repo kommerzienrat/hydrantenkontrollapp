@@ -119,4 +119,7 @@ test('register export with coordinates can be imported again', async () => {
   assert.equal(koordinaten('95', '9'), null)
   assert.equal(koordinaten('abc', '9'), null)
   assert.deepEqual(erkenneSpalten(['Hydranten-Nr.', 'Straße', 'Breitengrad', 'Längengrad']), { nr: 0, strasse: 1, lat: 2, lon: 3 })
+  assert.deepEqual(erkenneSpalten(['Hydrant Nr', 'Lage', 'Breite (WGS84)', 'GPS Länge', 'Leitungslänge']), { nr: 0, standort: 1, lat: 2, lon: 3 })
+  // The formula guard of the export is removed on import.
+  assert.equal(zeilenAusTabelle([['Hydranten-Nr.', 'Standort'], ['08-6280-01-H100', "'- links"]]).zeilen[0].standort, '- links')
 })
