@@ -40,7 +40,7 @@
   let speichert = $state(false)
   let zerstoert = false
 
-  let gruppen = $derived(schadensGruppen(typ))
+  const gruppen = schadensGruppen()
   // Other records near the current position: hint against duplicates and a
   // shortcut to reuse number, type and street from an earlier inspection.
   let naheliegend = $derived(inDerNaehe(position, erfassungen, start?.id))
@@ -329,7 +329,6 @@
   {#if status === 'Schaden'}
     <section>
       <h3>Schäden</h3>
-      {#if !typ}<p class="leise">Tipp: Typ wählen, dann werden nur passende Schäden gezeigt.</p>{/if}
       {#each gruppen as g (g)}
         <fieldset>
           <legend>{g}</legend>
@@ -343,7 +342,7 @@
       {/each}
       {#if schaeden.some((s) => !gruppen.some((g) => SCHAEDEN[g].includes(s)))}
         <p class="meldung warnung">
-          Ausgewählt, aber für diesen Typ ausgeblendet:
+          Aus einer älteren Katalogversion (bleibt erhalten):
           {schaeden.filter((s) => !gruppen.some((g) => SCHAEDEN[g].includes(s))).join(', ')}
         </p>
       {/if}

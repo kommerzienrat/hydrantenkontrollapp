@@ -93,6 +93,8 @@
       r.geloescht && `${r.geloescht} gelöscht`,
       `${r.unveraendert} bereits vorhanden`,
       `${r.fotos} Fotos`,
+      (r.verzeichnisNeu || r.verzeichnisAktualisiert) &&
+        `Verzeichnis: ${r.verzeichnisNeu} neu, ${r.verzeichnisAktualisiert} geändert`,
     ]
       .filter(Boolean)
       .join(', ')

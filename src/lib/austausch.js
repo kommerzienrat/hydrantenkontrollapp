@@ -1,15 +1,22 @@
 import JSZip from 'jszip'
 import {
   alleErfassungen,
+  alleVerzeichnisEintraege,
   holeFoto,
   speichereMehrere,
+  speichereVerzeichnis,
   vorhandeneFotoIds,
 } from './db.js'
 import { dateiDatum } from './geraet.js'
 import { fuerExport, normNr, zusammenfuehren } from './merge.js'
+import { verzeichnisZusammenfuehren } from './verzeichnis.js'
 
 // Exchange format (ZIP):
-//   daten.json  { format, formatVersion, exportiertAm, erfasser, geraet, erfassungen: [...] }
+//   daten.json  { format, formatVersion, exportiertAm, erfasser, geraet, erfassungen: [...],
+//                 verzeichnis: [...] }
+//   "verzeichnis" (hydrant register incl. tombstones) is always exported in
+//   full; it is small. Added without a format version bump: older app
+//   versions ignore the field.
 //   fotos/<fotoId>.jpg
 // Any device can import any number of these files; records are merged by id
 // (see merge.js), so files can be imported repeatedly and in any order.
@@ -58,6 +65,7 @@ export async function erstelleExport({ nurNeue, erfasser, geraet }) {
     erfasser,
     geraet,
     erfassungen: auswahl.map(fuerExport),
+    verzeichnis: await alleVerzeichnisEintraege(),
   }
   zip.file('daten.json', JSON.stringify(daten, null, 1), { compression: 'DEFLATE' })
   // Photos are JPEGs already, compressing them again only costs time.
@@ -142,6 +150,13 @@ export async function importiereZip(datei) {
 
   await speichereMehrere(ergebnis.uebernehmen, neueFotos, zuLoeschen)
 
+  let verzeichnis = null
+  if (Array.isArray(daten.verzeichnis)) {
+    const lokalVz = new Map((await alleVerzeichnisEintraege()).map((e) => [e.nr, e]))
+    verzeichnis = verzeichnisZusammenfuehren(lokalVz, daten.verzeichnis)
+    await speichereVerzeichnis(verzeichnis.uebernehmen)
+  }
+
   return {
     datei: datei.name,
     erfasser: daten.erfasser ?? '',
@@ -152,6 +167,8 @@ export async function importiereZip(datei) {
     ungueltig: ergebnis.ungueltig,
     fotos: neueFotos.length,
     fotosFehlen,
+    verzeichnisNeu: verzeichnis?.neu ?? 0,
+    verzeichnisAktualisiert: (verzeichnis?.aktualisiert ?? 0) + (verzeichnis?.geloescht ?? 0),
   }
 }
 

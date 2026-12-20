@@ -1,5 +1,9 @@
-// Damage catalog and status values. Draft from the project plan, to be
-// aligned with the fire brigade's checklist (see README "Offene Punkte").
+// Damage catalog and status values.
+//
+// The main defects are the columns of the water supplier's inspection form:
+// Schild fehlt, Schild defekt, Hydr.-Kappe defekt, Entwässert nicht. The
+// further entries are the remarks most often written by hand into its
+// "Sonstiges" column. Free text goes to "Bemerkung".
 
 export const STATUS = [
   { wert: 'OK', label: 'OK', klasse: 'ok' },
@@ -9,34 +13,64 @@ export const STATUS = [
 
 export const TYPEN = ['Unterflur', 'Überflur']
 
+export const SCHILD_FEHLT = 'Schild fehlt'
+export const SCHILD_DEFEKT = 'Schild defekt'
+export const KAPPE_DEFEKT = 'Hydr.-Kappe defekt'
+export const ENTWAESSERT_NICHT = 'Entwässert nicht'
+
 export const SCHAEDEN = {
-  Unterflur: [
-    'Straßenkappe beschädigt',
-    'Straßenkappe verschüttet',
-    'Straßenkappe überteert',
-    'Zugeparkt',
-    'Deckel klemmt',
-    'Klaue beschädigt',
-    'Wasser im Schacht',
-  ],
-  Überflur: [
-    'Anfahrschaden',
-    'Kappen fehlen',
-    'Spindel schwergängig',
-    'Bewuchs / Zugang behindert',
-  ],
-  Allgemein: [
-    'Hinweisschild fehlt',
-    'Hinweisschild beschädigt',
-    'Hinweisschild: Angaben falsch',
-    'Undicht',
-    'Sonstiges (siehe Bemerkung)',
-  ],
+  'Wasserwerk-Formular': [SCHILD_FEHLT, SCHILD_DEFEKT, KAPPE_DEFEKT, ENTWAESSERT_NICHT],
+  Weitere: ['Verdreckt', 'Klauendeckel fehlt', 'Schwer zu öffnen', 'Kein Zugang'],
 }
 
-/** Damage groups to show for a hydrant type (all groups if type unknown). */
-export function schadensGruppen(typ) {
-  if (typ === 'Unterflur') return ['Unterflur', 'Allgemein']
-  if (typ === 'Überflur') return ['Überflur', 'Allgemein']
-  return ['Unterflur', 'Überflur', 'Allgemein']
+/**
+ * Entries of the first catalog draft that correspond to a column of the
+ * Wasserwerk form. Older records keep their original text; only the report
+ * maps them.
+ */
+const ALT_AUF_SPALTE = {
+  'Hinweisschild fehlt': SCHILD_FEHLT,
+  'Hinweisschild beschädigt': SCHILD_DEFEKT,
+  'Straßenkappe beschädigt': KAPPE_DEFEKT,
+}
+
+/**
+ * Damage groups shown in the form. The Wasserwerk form does not distinguish
+ * hydrant types, so all groups are shown for every type.
+ */
+export function schadensGruppen() {
+  return Object.keys(SCHAEDEN)
+}
+
+/**
+ * Map a record to the columns of the Wasserwerk form. Defects without an own
+ * column (including entries of older catalog versions), "nicht auffindbar"
+ * and the free text end up in "sonstiges".
+ * @param {object|null|undefined} e record, or nothing if the hydrant is still open
+ */
+export function berichtsSpalten(e) {
+  const ergebnis = {
+    offen: !e,
+    ok: false,
+    schildFehlt: false,
+    schildDefekt: false,
+    kappeDefekt: false,
+    entwaessertNicht: false,
+    sonstiges: '',
+  }
+  if (!e) return ergebnis
+  const schaeden = e.status === 'Schaden' ? (e.schaeden ?? []).map((s) => ALT_AUF_SPALTE[s] ?? s) : []
+  const spalten = new Set(SCHAEDEN['Wasserwerk-Formular'])
+  const rest = schaeden.filter((s) => !spalten.has(s))
+  if (e.status === 'nicht auffindbar') rest.unshift('nicht auffindbar')
+  if (e.bemerkung) rest.push(e.bemerkung)
+  return {
+    ...ergebnis,
+    ok: e.status === 'OK',
+    schildFehlt: schaeden.includes(SCHILD_FEHLT),
+    schildDefekt: schaeden.includes(SCHILD_DEFEKT),
+    kappeDefekt: schaeden.includes(KAPPE_DEFEKT),
+    entwaessertNicht: schaeden.includes(ENTWAESSERT_NICHT),
+    sonstiges: [...new Set(rest)].join('; '),
+  }
 }

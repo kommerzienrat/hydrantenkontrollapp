@@ -8,9 +8,11 @@ import { openDB } from 'idb'
 //   Local-only bookkeeping: "exportiertStand" = value of "geaendert" at the
 //   last export; a record is unexported while the two differ.
 // Store "fotos": { id, erfassungId, blob }, keyPath "id".
+// Store "verzeichnis" (since version 2): hydrant register, keyPath "nr"
+//   (normalised number), see verzeichnis.js.
 
 const DB_NAME = 'hydrantenkontrolle'
-const DB_VERSION = 1
+const DB_VERSION = 2
 
 let dbPromise
 
@@ -24,6 +26,17 @@ function db() {
         const fotos = d.createObjectStore('fotos', { keyPath: 'id' })
         fotos.createIndex('erfassungId', 'erfassungId')
       }
+      if (!d.objectStoreNames.contains('verzeichnis')) {
+        d.createObjectStore('verzeichnis', { keyPath: 'nr' })
+      }
+    },
+    // Another tab (with a newer app version) wants to upgrade the database:
+    // release it and reload, so that tab is not blocked and this one runs
+    // the new code as well.
+    blocking() {
+      dbPromise?.then((d) => d.close())
+      dbPromise = undefined
+      location.reload()
     },
   })
   return dbPromise
@@ -90,4 +103,15 @@ export async function markiereExportiert(stand) {
     }),
     tx.done,
   ])
+}
+
+/** All register entries, including tombstones. */
+export async function alleVerzeichnisEintraege() {
+  return (await db()).getAll('verzeichnis')
+}
+
+/** Write register entries in one transaction. */
+export async function speichereVerzeichnis(eintraege) {
+  const tx = (await db()).transaction('verzeichnis', 'readwrite')
+  await Promise.all([...eintraege.map((e) => tx.store.put(e)), tx.done])
 }
