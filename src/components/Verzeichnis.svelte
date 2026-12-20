@@ -5,7 +5,6 @@
   import { normNr } from '../lib/merge.js'
   import { pruefeZeilen } from '../lib/ocrZeilen.js'
   import {
-    NR_MUSTER,
     aktiveEintraege,
     bearbeiteEintrag,
     bereichsNamen,
@@ -18,16 +17,18 @@
   // Tombstones included: re-adding a deleted number continues its history.
   let proNr = $derived(new Map(verzeichnisRoh.map((e) => [e.nr, e])))
 
-  // --- OCR import -------------------------------------------------------
+  // --- Import (scan/photo via OCR, Excel/CSV via tabelle.js) --------------
   let laeuft = $state(false)
   let fortschritt = $state('')
   let fehler = $state('')
   let meldung = $state('')
-  /** @type {{ nrAnzeige: string, strasse: string, standort: string, bild: string, seite: number }[]} */
+  /** @type {{ nrAnzeige: string, strasse: string, standort: string, bereich: string, bild: string, seite: number }[]} */
   let zeilen = $state([])
   let hinweise = $derived(pruefeZeilen(zeilen))
   let mitHinweis = $derived(hinweise.filter((h) => h.length).length)
   let nurHinweise = $state(false)
+  // Show the area column only if the imported file had one.
+  let mitBereichSpalte = $derived(zeilen.some((z) => z.bereich))
 
   function bilderFreigeben() {
     for (const z of zeilen) if (z.bild) URL.revokeObjectURL(z.bild)
@@ -44,12 +45,33 @@
     bilderFreigeben()
     zeilen = []
     try {
+      const { istTabelle, liesTabelle } = await import('../lib/tabelle.js')
+      if (istTabelle(datei) || /\.xls$/i.test(datei.name)) {
+        fortschritt = 'Lese Tabelle …'
+        const t = await liesTabelle(datei)
+        zeilen = t.zeilen.map((z) => ({ ...z, bild: '', seite: 0 }))
+        if (!zeilen.length) {
+          fehler =
+            'Keine Hydranten gefunden. Die Tabelle braucht eine Kopfzeile mit „Hydranten-Nr.“ und „Straße“ oder „Standort“, oder Hydranten-Nummern in der ersten Spalte.'
+          return
+        }
+        const namen = { nr: 'Nummer', strasse: 'Straße', hausnr: 'Hausnummer', standort: 'Standort', bereich: 'Bereich' }
+        meldung = t.kopf
+          ? `Spalten erkannt${t.blatt ? ` (Blatt „${t.blatt}“)` : ''}: ` +
+            Object.keys(namen)
+              .filter((rolle) => t.spalten[rolle] !== undefined)
+              .map((rolle) => `${namen[rolle]} = „${t.kopf[t.spalten[rolle]]}“`)
+              .join(', ')
+          : 'Keine Kopfzeile gefunden: Spalten 1 bis 3 als Nummer, Straße und Standort gelesen.'
+        return
+      }
       const { liesListe } = await import('../lib/ocr.js')
       const gelesen = await liesListe(datei, (t) => (fortschritt = t))
       zeilen = gelesen.map(({ nrAnzeige, strasse, standort, bild, seite }) => ({
         nrAnzeige,
         strasse,
         standort,
+        bereich: '',
         bild,
         seite,
       }))
@@ -66,7 +88,7 @@
   }
 
   function zeileHinzufuegen() {
-    zeilen.push({ nrAnzeige: '', strasse: '', standort: '', bild: '', seite: 0 })
+    zeilen.push({ nrAnzeige: '', strasse: '', standort: '', bereich: '', bild: '', seite: 0 })
   }
 
   function zeileEntfernen(i) {
@@ -82,19 +104,19 @@
     ) {
       return
     }
-    // Rows update existing entries (area is kept) or create new ones. Entries
-    // missing in the scan stay untouched.
+    // Rows update existing entries or create new ones; the area is only set
+    // if the file has one, otherwise kept. Entries missing in the file stay untouched.
     const neu = new Map()
     for (const z of gueltig) {
       const nr = normNr(z.nrAnzeige)
       const alt = neu.get(nr) ?? proNr.get(nr)
       const aenderung = { nrAnzeige: z.nrAnzeige.trim(), strasse: z.strasse.trim(), standort: z.standort.trim() }
+      const bereich = (z.bereich ?? '').trim().toUpperCase()
+      if (bereich) aenderung.bereich = bereich
       if (
         alt &&
         !alt.geloescht &&
-        alt.nrAnzeige === aenderung.nrAnzeige &&
-        alt.strasse === aenderung.strasse &&
-        alt.standort === aenderung.standort
+        Object.entries(aenderung).every(([k, v]) => (alt[k] ?? '') === v)
       ) {
         continue
       }
@@ -295,19 +317,27 @@
 {#if fehler}<p class="meldung fehler" role="alert">{fehler}</p>{/if}
 
 <section>
-  <h3>Liste einlesen (PDF oder Foto)</h3>
+  <h3>Liste einlesen</h3>
   <p>
-    Den Scan des Wasserwerk-Formulars (PDF) oder ein Foto der Liste wählen. Die Texterkennung
-    läuft nur in diesem Browser, nichts wird hochgeladen. Danach jede Zeile mit dem Ausschnitt
-    vergleichen und korrigieren.
+    <strong>Excel (.xlsx) oder CSV:</strong> Tabelle mit Kopfzeile, z. B. „Hydranten-Nr.“,
+    „Straße/Hausnummer“ (oder „Straße“ und „Hausnummer“), „Standort“, optional „Bereich“.
+  </p>
+  <p>
+    <strong>Scan (PDF) oder Foto:</strong> z. B. das Wasserwerk-Formular. Die Texterkennung lädt
+    beim ersten Mal ca. 7 MB und braucht etwa 10 bis 30 Sekunden pro Seite.
   </p>
   <p class="leise">
-    Beim ersten Mal werden ca. 7 MB für die Texterkennung geladen. Dauer: etwa 10 bis 30 Sekunden
-    pro Seite.
+    Alles läuft nur in diesem Browser, nichts wird hochgeladen. Danach die Zeilen prüfen und
+    korrigieren.
   </p>
   <label class="dateiknopf" class:gesperrt={laeuft}>
-    {laeuft ? 'Lese ein …' : 'PDF oder Bild auswählen'}
-    <input type="file" accept="application/pdf,.pdf,image/*" disabled={laeuft} onchange={einlesen} />
+    {laeuft ? 'Lese ein …' : 'Excel, CSV, PDF oder Bild auswählen'}
+    <input
+      type="file"
+      accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/pdf,.pdf,image/*"
+      disabled={laeuft}
+      onchange={einlesen}
+    />
   </label>
   {#if fortschritt}<p class="meldung" aria-live="polite">{fortschritt}</p>{/if}
   {#if meldung}<p class="meldung erfolg">{meldung}</p>{/if}
@@ -315,7 +345,7 @@
   {#if zeilen.length}
     <p>
       <strong>{zeilen.length} Zeilen erkannt</strong>{#if mitHinweis}, davon {mitHinweis} mit Hinweis (gelb){/if}.
-      Ausschnitt links, erkannter Text darunter.
+      {#if zeilen.some((z) => z.bild)}Ausschnitt oben, erkannter Text darunter.{/if}
     </p>
     {#if mitHinweis}
       <label class="schalter">
@@ -327,16 +357,19 @@
         {#if !nurHinweise || hinweise[i].length}
           <li class:hinweis={hinweise[i].length}>
             {#if z.bild}<img src={z.bild} alt="Ausschnitt Seite {z.seite}" />{/if}
-            <div class="felder">
+            <div class="felder" class:mit-bereich={mitBereichSpalte}>
               <input
                 type="text"
                 bind:value={z.nrAnzeige}
                 aria-label="Hydranten-Nummer"
                 class="nr"
-                class:ungueltig={!NR_MUSTER.test(z.nrAnzeige)}
+                class:ungueltig={hinweise[i].some((h) => h.startsWith('Nummer'))}
               />
               <input type="text" bind:value={z.strasse} aria-label="Straße" placeholder="Straße" />
               <input type="text" bind:value={z.standort} aria-label="Standort" placeholder="Standort" />
+              {#if mitBereichSpalte}
+                <input type="text" bind:value={z.bereich} aria-label="Bereich" placeholder="Ber." class="bereich" />
+              {/if}
               <button class="sekundaer klein" aria-label="Zeile entfernen" onclick={() => zeileEntfernen(i)}>✕</button>
             </div>
             {#if hinweise[i].length}<p class="leise">⚠ {hinweise[i].join(' · ')}</p>{/if}
@@ -536,11 +569,15 @@
     grid-template-columns: 11rem 1.3fr 2fr auto;
     gap: 0.4rem;
   }
+  .felder.mit-bereich {
+    grid-template-columns: 11rem 1.3fr 2fr 4rem auto;
+  }
   @media (max-width: 640px) {
-    .felder {
+    .felder,
+    .felder.mit-bereich {
       grid-template-columns: 1fr auto;
     }
-    .felder input:not(.nr) {
+    .felder input:not(.nr, .bereich) {
       grid-column: 1 / -1;
     }
   }

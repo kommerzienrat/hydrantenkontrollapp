@@ -1,0 +1,171 @@
+// Hydrant lists from Excel (.xlsx) or CSV files. The parsing helpers are pure
+// and testable in Node; liesTabelle() needs the browser (File API) and loads
+// the Excel reader only when it is used.
+//
+// Columns are found by their header (first rows of the sheet), e.g.
+// "Hydranten-Nr." / "Straße/Hausnummer" / "Standort" / "Bereich". Separate
+// "Straße" and "Hausnummer" columns are joined. Without a recognisable header
+// the first three columns are taken as number, street and location if the
+// first column contains hydrant numbers.
+
+import { NR_MUSTER } from './verzeichnis.js'
+
+/** How many rows from the top are searched for the header. */
+const KOPF_SUCHE = 15
+
+/**
+ * Decode file bytes: UTF-8 (BOM removed), or Windows-1252 if the bytes are
+ * not valid UTF-8 (Excel in German Windows saves CSV that way).
+ * @param {ArrayBuffer|Uint8Array} bytes
+ */
+export function dekodiere(bytes) {
+  let text
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    text = new TextDecoder('windows-1252').decode(bytes)
+  }
+  return text.replace(/^\uFEFF/, '')
+}
+
+/**
+ * Parse CSV text into rows. The delimiter (; , or tab) is taken from the
+ * first line; quoted fields may contain delimiters, quotes ("") and line breaks.
+ * @returns {string[][]}
+ */
+export function parseCsv(text) {
+  const ersteZeile = text.split(/\r?\n/, 1)[0] ?? ''
+  const zaehle = (z) => ersteZeile.split(z).length - 1
+  const trenner = [';', '\t', ','].sort((a, b) => zaehle(b) - zaehle(a))[0]
+  const zeilen = []
+  let zeile = []
+  let feld = ''
+  let inAnf = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (inAnf) {
+      if (c === '"' && text[i + 1] === '"') {
+        feld += '"'
+        i++
+      } else if (c === '"') inAnf = false
+      else feld += c
+    } else if (c === '"' && feld === '') inAnf = true
+    else if (c === trenner) {
+      zeile.push(feld)
+      feld = ''
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++
+      zeile.push(feld)
+      zeilen.push(zeile)
+      zeile = []
+      feld = ''
+    } else feld += c
+  }
+  if (feld !== '' || zeile.length) {
+    zeile.push(feld)
+    zeilen.push(zeile)
+  }
+  return zeilen
+}
+
+/** Cell value as trimmed text (numbers, dates and empty cells included). */
+function text(wert) {
+  if (wert == null) return ''
+  if (wert instanceof Date) return wert.toISOString().slice(0, 10)
+  return String(wert).replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * Recognise the column roles in a header row.
+ * @returns {{ nr?: number, strasse?: number, hausnr?: number, standort?: number, bereich?: number }}
+ */
+export function erkenneSpalten(kopf) {
+  const spalten = {}
+  const zellen = kopf.map((z) => text(z).toLowerCase())
+  const setze = (rolle, i) => {
+    if (spalten[rolle] === undefined) spalten[rolle] = i
+  }
+  zellen.forEach((z, i) => {
+    if (!z) return
+    if (/^(haus)?(nummer|nr\.?)$|^hausnr\.?$/.test(z) && /haus/.test(z)) setze('hausnr', i)
+    else if (/stra(ß|ss)e|adresse|anschrift/.test(z)) setze('strasse', i)
+    else if (/standort|lage|beschreibung/.test(z)) setze('standort', i)
+    else if (/hydrant/.test(z) && /n(r|ummer)|^hydrant(en)?$|kennung|bezeichnung/.test(z)) setze('nr', i)
+    else if (/bereich|gruppe|bezirk/.test(z)) setze('bereich', i)
+  })
+  // Plain "Nr." / "Nummer": hydrant number if none found yet, else house number.
+  zellen.forEach((z, i) => {
+    if (!/^(nr\.?|nummer)$/.test(z) || Object.values(spalten).includes(i)) return
+    if (spalten.nr === undefined) spalten.nr = i
+    else setze('hausnr', i)
+  })
+  return spalten
+}
+
+/**
+ * Turn sheet rows into register rows.
+ * @param {unknown[][]} tabelle rows of cells
+ * @returns {{ zeilen: { nrAnzeige: string, strasse: string, standort: string, bereich: string }[], spalten: object, kopf: string[]|null }}
+ *   "kopf" is the header row used (null if columns were guessed); empty if nothing usable
+ */
+export function zeilenAusTabelle(tabelle) {
+  const rows = tabelle.filter((r) => Array.isArray(r))
+  let start = -1
+  let spalten = null
+  for (let i = 0; i < Math.min(KOPF_SUCHE, rows.length); i++) {
+    const s = erkenneSpalten(rows[i])
+    if (s.nr !== undefined && (s.strasse !== undefined || s.standort !== undefined)) {
+      start = i + 1
+      spalten = s
+      break
+    }
+  }
+  let kopf = start > 0 ? rows[start - 1].map(text) : null
+  if (!spalten) {
+    // No header: accept if the first column holds hydrant numbers.
+    const mitNr = rows.filter((r) => NR_MUSTER.test(text(r[0]))).length
+    if (mitNr === 0 || mitNr < rows.filter((r) => text(r[0])).length / 2) {
+      return { zeilen: [], spalten: {}, kopf: null }
+    }
+    spalten = { nr: 0, strasse: 1, standort: 2 }
+    start = 0
+    kopf = null
+  }
+  const zelle = (r, rolle) => (spalten[rolle] === undefined ? '' : text(r[spalten[rolle]]))
+  const zeilen = []
+  for (const r of rows.slice(start)) {
+    const nrAnzeige = zelle(r, 'nr')
+    if (!nrAnzeige) continue
+    const strasse = [zelle(r, 'strasse'), zelle(r, 'hausnr')].filter(Boolean).join(' ')
+    zeilen.push({ nrAnzeige, strasse, standort: zelle(r, 'standort'), bereich: zelle(r, 'bereich').toUpperCase() })
+  }
+  return { zeilen, spalten, kopf }
+}
+
+/** File is a spreadsheet or CSV (by type or extension). */
+export function istTabelle(datei) {
+  return /\.(xlsx|csv|txt)$/i.test(datei.name) || /csv|spreadsheetml/.test(datei.type)
+}
+
+/**
+ * Read register rows from an .xlsx or .csv file. For workbooks the first sheet
+ * with a recognisable header is used.
+ * @param {File} datei
+ */
+export async function liesTabelle(datei) {
+  if (/\.xls$/i.test(datei.name)) {
+    throw new Error('Altes Excel-Format (.xls) wird nicht unterstützt. In Excel als .xlsx oder CSV speichern.')
+  }
+  if (/\.xlsx$/i.test(datei.name) || /spreadsheetml/.test(datei.type)) {
+    const { default: readXlsxFile } = await import('read-excel-file/browser')
+    const blaetter = await readXlsxFile(datei)
+    let erstes = null
+    for (const b of blaetter) {
+      const r = zeilenAusTabelle(b.data)
+      if (r.zeilen.length) return { ...r, blatt: b.sheet }
+      erstes ??= { ...r, blatt: b.sheet }
+    }
+    return erstes ?? { zeilen: [], spalten: {}, kopf: null, blatt: '' }
+  }
+  return { ...zeilenAusTabelle(parseCsv(dekodiere(await datei.arrayBuffer()))), blatt: '' }
+}

@@ -23,6 +23,7 @@
     "jszip": "^3.10.2",
     "leaflet": "^1.9.4",
     "pdfjs-dist": "^6.5.438",
+    "read-excel-file": "^9.3.30",
     "tesseract.js": "^7.0.0"
   }
 }

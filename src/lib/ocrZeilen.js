@@ -215,10 +215,14 @@ export function pruefeZeilen(zeilen) {
     praefixe.set(p, (praefixe.get(p) ?? 0) + 1)
   }
   const haeufig = [...praefixe].sort((a, b) => b[1] - a[1])[0]?.[0]
+  // Lists from other sources (Excel/CSV) may use another number format; only
+  // check the Wasserwerk pattern if most rows follow it.
+  const muster = zeilen.filter((z) => NR_MUSTER.test(z.nrAnzeige)).length >= zeilen.length / 2
   return zeilen.map((z) => {
     const hinweise = []
-    if (!NR_MUSTER.test(z.nrAnzeige)) hinweise.push('Nummer unvollständig oder falsch gelesen')
-    else if (haeufig && z.nrAnzeige.slice(0, 2) !== haeufig) hinweise.push(`Beginnt nicht mit ${haeufig}-`)
+    if (!z.nrAnzeige.trim()) hinweise.push('Nummer fehlt')
+    else if (muster && !NR_MUSTER.test(z.nrAnzeige)) hinweise.push('Nummer unvollständig oder falsch gelesen')
+    else if (muster && haeufig && z.nrAnzeige.slice(0, 2) !== haeufig) hinweise.push(`Beginnt nicht mit ${haeufig}-`)
     if (anzahl.get(z.nrAnzeige) > 1) hinweise.push('Nummer doppelt')
     if (!z.strasse) hinweise.push('Straße fehlt')
     return hinweise

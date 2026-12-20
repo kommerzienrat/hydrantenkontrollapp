@@ -8,7 +8,7 @@ Live: https://kommerzienrat.github.io/hydrantenkontrollapp/
 
 - **Capture:** hydrant number, type (Unterflur/Überflur), street, result (OK / damage / not found), damage checklist, free text, several photos (camera or gallery).
 - **Damage checklist** (`src/lib/katalog.js`): the columns of the water supplier's form (Schild fehlt, Schild defekt, Hydr.-Kappe defekt, Entwässert nicht) plus the remarks most often handwritten into its "Sonstiges" column (Verdreckt, Klauendeckel fehlt, Schwer zu öffnen, Kein Zugang). Entries of the first catalogue draft stay in existing records; the report maps "Hinweisschild fehlt/beschädigt" and "Straßenkappe beschädigt" to the matching columns.
-- **Hydrant register** (*Austausch → Verzeichnis*): the list of hydrants to inspect (number, street, location, area), read from the scanned Wasserwerk form or entered by hand. The list view then shows every register hydrant with its state for the year (grey open, green OK, red damage, orange not found), a progress bar and area chips; tapping an open hydrant starts a prefilled record. The form suggests numbers from the register and warns about unknown ones.
+- **Hydrant register** (*Austausch → Verzeichnis*): the list of hydrants to inspect (number, street, location, area), read from the scanned Wasserwerk form, from Excel/CSV, or entered by hand. The list view then shows every register hydrant with its state for the year (grey open, green OK, red damage, orange not found), a progress bar and area chips; tapping an open hydrant starts a prefilled record. The form suggests numbers from the register and warns about unknown ones.
 - **Areas for groups:** the register is split into areas (A, B, ...), so several groups can work in parallel without a server. Each device selects its own area under *Einstellungen → Mein Bereich*; list and map start with that area.
 - **Report** (*Austausch → Bericht mit Fotos*): print view laid out like the Wasserwerk form, one table per area, open hydrants marked "offen", optional photo appendix (none / defects only / all). Saved as PDF through the browser's print dialog (A4 landscape); no PDF library.
 - **GPS:** the position is captured automatically when a new hydrant is created (can be switched off under *Einstellungen*) and can be re-captured at any time. Saving waits for a running GPS request (button "Ohne Position speichern" to skip; overall limit 30 s, because Firefox never answers a dismissed permission prompt).
@@ -29,6 +29,14 @@ Live: https://kommerzienrat.github.io/hydrantenkontrollapp/
 | Creating a hydrant near an existing record | GPS within 20 m, any year | hint in the form, button to reuse number, type and street |
 
 The 20 m radius is an assumption: phone GPS is typically off by 5 to 15 m, while hydrants in built-up areas are usually 80 to 150 m apart. Nothing is merged automatically.
+
+## Importing the hydrant list from Excel or CSV
+
+*Verzeichnis → Liste einlesen* also accepts `.xlsx` and `.csv` (`src/lib/tabelle.js`, Excel via [read-excel-file](https://gitlab.com/catamphetamine/read-excel-file), loaded on demand):
+
+- The header row is searched in the first 15 rows of each sheet; the first sheet with a usable header wins. Recognised columns: hydrant number ("Hydranten-Nr.", "Hydrant Nr", or a plain "Nr."), street ("Straße", "Straße/Hausnummer", "Adresse"), separate house number ("Hausnummer", or a second "Nr."), location ("Standort", "Lage"), optional area ("Bereich", "Gruppe"). Without a header, columns 1 to 3 are used if column 1 holds numbers in the Wasserwerk format.
+- CSV: delimiter `;`, `,` or tab (from the first line), quoted fields, UTF-8 or Windows-1252 (German Excel default). The app's own CSV export can be read back as a register.
+- Rows end up in the same correction table as the OCR import; an area from the file is applied, otherwise existing areas are kept. The old `.xls` format is not supported (save as `.xlsx` or CSV).
 
 ## Reading the hydrant list without AI
 
