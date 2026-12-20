@@ -46,6 +46,12 @@ On the Gehrden scan (61 hydrants, 2 pages) all rows were found in about 50 s; on
 - **GPS:** the position of an inspection with the same number replaces the address position (`positionenFuerVerzeichnis`). With a GPS fix, the form suggests register hydrants within 60 m.
 - Changing a street in the register drops its address position.
 
+## In the field
+
+- **Nearest first** (*Liste → Nächste zuerst*, `src/lib/unterwegs.js`): one GPS fix (no tracking), open register hydrants sorted by straight-line distance, with direction in 8 sectors. Hydrants without position come last. The position is refreshed only on request.
+- **Navigation link:** Apple Maps on iPhone/iPad/Mac (`maps.apple.com/?daddr=…&dirflg=w`), otherwise Google Maps (`google.com/maps/dir/?api=1&destination=…&travelmode=walking`). Both open the installed app or the website; only the target coordinates are passed.
+- **Defects from earlier years** (`letzterMangel`): the form shows the latest earlier record of the same number with "Schaden" or "nicht auffindbar". The answer is stored in the record as `vorjahr: {jahr, seit, ergebnis: 'behoben'|'besteht', mangel}` and synced like any other field. `seit` keeps the first year of a defect that persists over several years. The report adds "Mangel aus 2026 behoben" or "besteht weiter (seit …)" to "Sonstiges".
+
 ## Map
 
 Leaflet 1.9 with OpenStreetMap tiles (`src/components/Karte.svelte`), loaded only when the tab is opened. Markers are coloured by result, a yellow ring marks duplicates or nearby records, open register hydrants are grey (the popup says whether the position comes from GPS or the address). Filters: year, result, area.
@@ -78,5 +84,6 @@ The 20 m radius is an assumption: phone GPS is typically off by 5 to 15 m, while
 ## Evaluation
 
 - **Report** (*Austausch → Bericht mit Fotos*, `src/components/Bericht.svelte`): print view like the Wasserwerk form, one table per area, open hydrants marked "offen", optional photo appendix (none / defects only / all). Saved as PDF through the browser's print dialog (A4 landscape).
+- **Defect report** (*Bericht → Inhalt: nur Mängel*, `src/lib/meldung.js`): only hydrants with "Schaden" or "nicht auffindbar", with an OpenStreetMap link per hydrant (GPS of the record, else the register position). "E-Mail vorbereiten" opens a `mailto:` draft with subject and text and no recipient; attachments cannot be added this way, so the PDF is attached by hand. Some mail apps cut very long `mailto:` bodies, hence "Text kopieren".
 - **CSV** for Excel: semicolon, UTF-8 with BOM, formula-like cells escaped.
 - **Photo ZIP:** files named `<number>_<date>_<n>.jpg`.

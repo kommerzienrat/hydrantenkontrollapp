@@ -1,10 +1,18 @@
 <script>
   import { untrack } from 'svelte'
   import Fortschritt from './Fortschritt.svelte'
-  import { lokalesDatum } from '../lib/geraet.js'
+  import { holePosition, lokalesDatum } from '../lib/geraet.js'
   import { STATUS } from '../lib/katalog.js'
   import { jahrVon, normNr } from '../lib/merge.js'
-  import { erfassungenProNr, fortschritt } from '../lib/verzeichnis.js'
+  import {
+    entfernungText,
+    istApple,
+    letzterMangel,
+    mangelText,
+    nachEntfernung,
+    navigationsLink,
+  } from '../lib/unterwegs.js'
+  import { erfassungenProNr, fortschritt, positionenFuerVerzeichnis } from '../lib/verzeichnis.js'
 
   let {
     erfassungen,
@@ -93,6 +101,37 @@
   let ausserhalb = $derived(
     imJahr.filter((e) => !e.hydrantNr || !bekannt.has(normNr(e.hydrantNr))).length,
   )
+  // "Nächste zuerst": sort by distance from the current GPS position.
+  let positionen = $derived(positionenFuerVerzeichnis(verzeichnis, erfassungen))
+  let standort = $state(null)
+  let standortZeit = $state(null)
+  let standortLaeuft = $state(false)
+  let standortFehler = $state('')
+  let nachNaehe = $state(false)
+  const apple = istApple()
+
+  async function standortHolen() {
+    standortLaeuft = true
+    standortFehler = ''
+    try {
+      standort = await holePosition()
+      standortZeit = new Date()
+      nachNaehe = true
+      nurOffene = true
+    } catch (err) {
+      standortFehler = err.message
+    } finally {
+      standortLaeuft = false
+    }
+  }
+
+  let anzeige = $derived(
+    nachNaehe && standort
+      ? nachEntfernung(hydranten, (h) => positionen.get(h.e.nr), standort)
+      : hydranten.map((item) => ({ item, meter: null, richtung: '' })),
+  )
+  let ohnePosition = $derived(anzeige.filter((a) => a.meter == null).length)
+
   const LABEL = { offen: 'offen', ok: 'OK', schaden: 'Schaden', fehlt: 'nicht auffindbar' }
   const wer = (e) => lokalesDatum(e.zeitpunkt) + (e.erfasser ? ' · ' + e.erfasser : '')
 </script>
@@ -149,25 +188,62 @@
       </select>
       <label class="nur-offen"><input type="checkbox" bind:checked={nurOffene} /> Nur offene</label>
     </div>
+    <div class="naehe">
+      {#if nachNaehe && standort}
+        <button class="sekundaer" onclick={standortHolen} disabled={standortLaeuft}>
+          {standortLaeuft ? 'Suche Standort …' : '📍 Standort aktualisieren'}
+        </button>
+        <button class="sekundaer" onclick={() => (nachNaehe = false)}>Nach Nummer sortieren</button>
+      {:else}
+        <button onclick={standortHolen} disabled={standortLaeuft}>
+          {standortLaeuft ? 'Suche Standort …' : '📍 Nächste zuerst'}
+        </button>
+      {/if}
+    </div>
+    {#if standortFehler}<p class="meldung fehler">{standortFehler}</p>{/if}
+    {#if nachNaehe && standort}
+      <p class="leise">
+        Sortiert nach Entfernung vom Standort um {standortZeit.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}
+        (± {standort.genauigkeit} m). Entfernungen zu Adress-Positionen sind ungefähr.
+        {#if ohnePosition}{ohnePosition} ohne bekannte Position stehen am Ende.{/if}
+      </p>
+    {/if}
     {#if hydranten.length === 0}
       <p class="leer">{nurOffene ? 'In dieser Auswahl ist alles geprüft.' : 'Keine Treffer.'}</p>
     {:else}
       <ul class="liste">
-        {#each hydranten as { e, erfassung } (e.nr)}
+        {#each anzeige as { item: { e, erfassung }, meter, richtung } (e.nr)}
           {@const f = fortschritt(erfassung)}
-          <li>
+          {@const vorher = erfassung ? null : letzterMangel(erfassungen, e.nrAnzeige, filterJahr || String(new Date().getFullYear()))}
+          {@const ziel = positionen.get(e.nr)}
+          <li class="mit-navi">
             <button class="eintrag {f}" onclick={() => (erfassung ? onbearbeiten(erfassung) : onpruefen(e))}>
               <span class="zeile1">
                 <strong class="nr">{e.nrAnzeige}</strong>
                 <span class="badge {f === 'offen' ? '' : f}">{LABEL[f]}</span>
               </span>
+              {#if meter != null}
+                <span class="zeile entfernung">{entfernungText(meter)} {richtung}</span>
+              {/if}
               <span class="zeile">{e.strasse}{e.bereich ? ' · Bereich ' + e.bereich : ''}</span>
               {#if e.standort}<span class="zeile leise">{e.standort}</span>{/if}
               {#if erfassung?.schaeden?.length}
                 <span class="zeile schaeden">{erfassung.schaeden.join(', ')}</span>
               {/if}
               {#if erfassung}<span class="zeile leise">{wer(erfassung)}</span>{/if}
+              {#if vorher}
+                <span class="zeile vorjahr">⚠ {vorher.jahr}: {mangelText(vorher.erfassung)}{vorher.seit !== vorher.jahr ? ` (seit ${vorher.seit})` : ''}</span>
+              {/if}
             </button>
+            {#if ziel && !erfassung}
+              <a
+                class="navi"
+                href={navigationsLink(ziel, apple)}
+                target="_blank"
+                rel="noopener"
+                aria-label="Navigation zu {e.nrAnzeige}">Navi</a
+              >
+            {/if}
           </li>
         {/each}
       </ul>
@@ -250,6 +326,44 @@
 {/if}
 
 <style>
+  .naehe {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+  }
+  .naehe button {
+    flex: 1 1 12rem;
+  }
+  .mit-navi {
+    display: flex;
+    gap: 0.4rem;
+    align-items: stretch;
+  }
+  .mit-navi .eintrag {
+    flex: 1;
+    min-width: 0;
+  }
+  .navi {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 4rem;
+    border: 2px solid var(--linie);
+    border-radius: 10px;
+    background: var(--karte);
+    color: var(--fokus);
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .entfernung {
+    font-weight: 700;
+  }
+  .vorjahr {
+    color: var(--orange-text);
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
   .modus {
     display: grid;
     grid-template-columns: 1fr 1fr;

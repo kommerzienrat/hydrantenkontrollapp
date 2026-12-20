@@ -11,6 +11,7 @@
   import { SCHAEDEN, STATUS, TYPEN, schadensGruppen } from '../lib/katalog.js'
   import { inDerNaehe, jahrVon, naechsterZeitstempel, normNr } from '../lib/merge.js'
   import { naechsteImVerzeichnis, positionenFuerVerzeichnis } from '../lib/verzeichnis.js'
+  import { letzterMangel, mangelText } from '../lib/unterwegs.js'
 
   /** @type {{ erfassung: object|null, vorbelegung?: {hydrantNr: string, strasse: string}|null, erfassungen: object[], verzeichnis?: object[], einstellungen: object, ongespeichert: () => void, onabbrechen: () => void }} */
   let {
@@ -56,6 +57,18 @@
   // shortcut to reuse number, type and street from an earlier inspection.
   let naheliegend = $derived(inDerNaehe(position, erfassungen, start?.id))
   const diesesJahr = jahrVon({ zeitpunkt: start?.zeitpunkt ?? new Date().toISOString() })
+
+  // Defect found at this hydrant in an earlier year: ask whether it was fixed.
+  let vorher = $derived(letzterMangel(erfassungen, hydrantNr, diesesJahr))
+  let vorjahrErgebnis = $state(start?.vorjahr?.ergebnis ?? '')
+
+  /** "Besteht weiter": take over the previous result and defects as a starting point. */
+  function bestehtWeiter() {
+    vorjahrErgebnis = 'besteht'
+    const alt = vorher.erfassung
+    if (!status) status = alt.status
+    if (alt.status === 'Schaden') schaeden = [...new Set([...schaeden, ...(alt.schaeden ?? [])])]
+  }
 
   // Register entry matching the typed number (if a register exists).
   let imVerzeichnis = $derived(
@@ -206,6 +219,10 @@
       fotoIds: [...fehlendeFotoIds, ...fotos.map((f) => f.id)],
       appVersion: __APP_VERSION__,
       geloescht: false,
+      vorjahr:
+        vorher && vorjahrErgebnis
+          ? { jahr: vorher.jahr, seit: vorher.seit, ergebnis: vorjahrErgebnis, mangel: mangelText(vorher.erfassung) }
+          : null,
     }
     try {
       await speichereErfassung(
@@ -381,6 +398,31 @@
     {/if}
   </section>
 
+  {#if vorher}
+    <section class="vorjahr" class:offen={!vorjahrErgebnis}>
+      <h3>Mangel aus {vorher.jahr}{vorher.seit !== vorher.jahr ? ` (besteht seit ${vorher.seit})` : ''}</h3>
+      <p>
+        <strong>{mangelText(vorher.erfassung)}</strong>{vorher.erfassung.bemerkung ? `: ${vorher.erfassung.bemerkung}` : ''}
+        <span class="leise">({vorher.erfassung.erfasser || 'unbekannt'})</span>
+      </p>
+      <div class="auswahl zwei">
+        <button
+          class="sekundaer"
+          class:gewaehlt={vorjahrErgebnis === 'behoben'}
+          aria-pressed={vorjahrErgebnis === 'behoben'}
+          onclick={() => (vorjahrErgebnis = 'behoben')}>Behoben</button
+        >
+        <button
+          class="sekundaer"
+          class:gewaehlt={vorjahrErgebnis === 'besteht'}
+          aria-pressed={vorjahrErgebnis === 'besteht'}
+          onclick={bestehtWeiter}>Besteht weiter</button
+        >
+      </div>
+      {#if !vorjahrErgebnis}<p class="leise">Bitte prüfen, ob der Mangel noch besteht.</p>{/if}
+    </section>
+  {/if}
+
   <section>
     <h3>Befund</h3>
     <div class="auswahl drei">
@@ -445,6 +487,15 @@
 </div>
 
 <style>
+  .vorjahr.offen {
+    border: 3px solid var(--orange);
+    border-radius: 12px;
+    padding: 0.75rem;
+    background: var(--warnung-bg);
+  }
+  .vorjahr p {
+    margin: 0;
+  }
   .meldung button {
     display: block;
     margin-top: 0.5rem;

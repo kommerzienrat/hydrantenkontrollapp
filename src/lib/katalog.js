@@ -5,6 +5,8 @@
 // further entries are the remarks most often written by hand into its
 // "Sonstiges" column. Free text goes to "Bemerkung".
 
+import { vorjahrText } from './unterwegs.js'
+
 export const STATUS = [
   { wert: 'OK', label: 'OK', klasse: 'ok' },
   { wert: 'Schaden', label: 'Schaden', klasse: 'schaden' },
@@ -44,8 +46,8 @@ export function schadensGruppen() {
 
 /**
  * Map a record to the columns of the Wasserwerk form. Defects without an own
- * column (including entries of older catalog versions), "nicht auffindbar"
- * and the free text end up in "sonstiges".
+ * column (including entries of older catalog versions), "nicht auffindbar",
+ * the free text and the follow-up of last year's defect end up in "sonstiges".
  * @param {object|null|undefined} e record, or nothing if the hydrant is still open
  */
 export function berichtsSpalten(e) {
@@ -64,6 +66,9 @@ export function berichtsSpalten(e) {
   const rest = schaeden.filter((s) => !spalten.has(s))
   if (e.status === 'nicht auffindbar') rest.unshift('nicht auffindbar')
   if (e.bemerkung) rest.push(e.bemerkung)
+  // Follow-up of the previous year's defect ("behoben" / "besteht weiter").
+  const vj = vorjahrText(e.vorjahr)
+  if (vj) rest.push(vj)
   return {
     ...ergebnis,
     ok: e.status === 'OK',

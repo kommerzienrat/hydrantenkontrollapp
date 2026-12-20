@@ -108,7 +108,15 @@ export function normalisiere(e) {
         ? { ...e.position, genauigkeit: Number(e.position.genauigkeit) || 0 }
         : null,
     geloescht: e.geloescht === true,
+    vorjahr: normalisiereVorjahr(e.vorjahr),
   }
+}
+
+/** Follow-up of last year's defect: { jahr, seit, ergebnis: 'behoben'|'besteht', mangel } or null. */
+function normalisiereVorjahr(v) {
+  if (!v || typeof v !== 'object' || !['behoben', 'besteht'].includes(v.ergebnis)) return null
+  const text = (x) => (x == null ? '' : String(x))
+  return { jahr: text(v.jahr), seit: text(v.seit || v.jahr), ergebnis: v.ergebnis, mangel: text(v.mangel) }
 }
 
 /** Calendar year of a record in local time (as shown in the list). */

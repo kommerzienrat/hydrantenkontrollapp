@@ -17,9 +17,10 @@ Live: https://kommerzienrat.github.io/hydrantenkontrollapp/
 | Capture | Number, type, street, result (OK / Schaden / nicht auffindbar), damage checklist following the Wasserwerk form, free text, photos, GPS |
 | Hydrant register | List of hydrants to inspect with progress per year and area; import from Excel/CSV or, via in-browser OCR, from a scanned PDF or photo |
 | Areas | Proposal by position (address or GPS) or by street, adjustable per street or hydrant |
+| In the field | Open hydrants sorted by distance from the current position with direction and a navigation link (Apple Maps / Google Maps); last year's defect shown in the form and marked "behoben" or "besteht weiter" |
 | Map | OpenStreetMap with results, open hydrants and area filter; viewed tiles stay available offline |
 | Sync | ZIP export/import between devices, no server; duplicates are detected |
-| Evaluation | Report like the Wasserwerk form with photos (print to PDF), CSV for Excel, photo ZIP |
+| Evaluation | Report like the Wasserwerk form with photos (print to PDF), defect report for the Wasserwerk as PDF, e-mail draft or text, CSV for Excel, photo ZIP |
 
 Details on import, geocoding, sync and duplicate detection: [docs/technik.md](docs/technik.md).
 
@@ -40,7 +41,7 @@ Every push to `main` builds the app and publishes it to GitHub Pages via GitHub 
 ## Data protection
 
 - Hydrant lists (locations) do not belong in the repository. They are imported at runtime and stay on the devices (IndexedDB, export files). Tests use synthetic data only.
-- External services: OpenStreetMap tiles (map) and Nominatim (address lookup, started explicitly; sends street, town and postcode).
+- External services: OpenStreetMap tiles (map) and Nominatim (address lookup, started explicitly; sends street, town and postcode). Navigation links open Apple Maps or Google Maps with the hydrant's coordinates only when tapped.
 
 ## Open points
 

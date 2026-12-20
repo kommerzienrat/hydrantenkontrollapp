@@ -3,10 +3,11 @@
   // Printed via the browser ("Als PDF speichern"), so no PDF library is needed.
   import { onDestroy, untrack } from 'svelte'
   import { holeFoto } from '../lib/db.js'
-  import { lokalesDatum } from '../lib/geraet.js'
+  import { kartenLink, lokalesDatum } from '../lib/geraet.js'
   import { berichtsSpalten } from '../lib/katalog.js'
   import { jahrVon, normNr } from '../lib/merge.js'
-  import { erfassungenProNr } from '../lib/verzeichnis.js'
+  import { istMangel, maengelText } from '../lib/meldung.js'
+  import { erfassungenProNr, positionenFuerVerzeichnis } from '../lib/verzeichnis.js'
 
   let { erfassungen, verzeichnis, einstellungen, onzurueck } = $props()
 
@@ -19,6 +20,9 @@
   let bereich = $state('')
   /** 'keine' | 'maengel' | 'alle' */
   let fotoArt = $state('maengel')
+  /** Defect report for the water supplier: only damaged or missing hydrants. */
+  let nurMaengel = $state(false)
+  let titel = $derived(nurMaengel ? 'Mängelmeldung Hydranten' : 'Hydrantenkontrolle')
 
   let proNr = $derived(erfassungenProNr(erfassungen, jahr))
   let bekannt = $derived(new Set(verzeichnis.map((e) => e.nr)))
@@ -30,14 +34,17 @@
     for (const e of auswahl) {
       const key = e.bereich || ''
       if (!m.has(key)) m.set(key, [])
+      const erfassung = proNr.get(e.nr) ?? null
+      if (nurMaengel && !istMangel(erfassung)) continue
       m.get(key).push({
+        key: e.nr,
         nr: e.nrAnzeige,
         strasse: e.strasse,
         standort: e.standort,
-        erfassung: proNr.get(e.nr) ?? null,
+        erfassung,
       })
     }
-    return [...m].sort((a, b) => (a[0] || '~').localeCompare(b[0] || '~'))
+    return [...m].filter(([, z]) => z.length).sort((a, b) => (a[0] || '~').localeCompare(b[0] || '~'))
   })
 
   /** Inspections of the year without a register entry (shown separately). */
@@ -46,6 +53,7 @@
       ? []
       : erfassungen
           .filter((e) => jahrVon(e) === jahr && (!e.hydrantNr || !bekannt.has(normNr(e.hydrantNr))))
+          .filter((e) => !nurMaengel || istMangel(e))
           .sort((a, b) => (a.hydrantNr || '').localeCompare(b.hydrantNr || '', 'de', { numeric: true }))
           .map((e) => ({ nr: e.hydrantNr || 'ohne Nr.', strasse: e.strasse, standort: '', erfassung: e })),
   )
@@ -60,6 +68,30 @@
     }
     return s
   })
+
+  // Map position per row: GPS of the record, else register position (GPS of
+  // earlier years or geocoded address).
+  let positionen = $derived(positionenFuerVerzeichnis(verzeichnis, erfassungen))
+  const positionVon = (z) => z.erfassung?.position ?? (z.key ? positionen.get(z.key) : undefined)
+
+  let text = $derived(
+    nurMaengel
+      ? maengelText(alleZeilen, { jahr, titel, absender: einstellungen.erfasser }, positionVon)
+      : '',
+  )
+  let kopiert = $state('')
+  async function kopieren() {
+    try {
+      await navigator.clipboard.writeText(text)
+      kopiert = 'Text kopiert.'
+    } catch (err) {
+      kopiert = 'Kopieren nicht möglich: ' + err.message
+    }
+  }
+  let mailLink = $derived(
+    `mailto:?subject=${encodeURIComponent(`${titel} ${jahr}${bereich ? ` Bereich ${bereich}` : ''}`)}` +
+      `&body=${encodeURIComponent(text)}`,
+  )
 
   let mitFotos = $derived(
     fotoArt === 'keine'
@@ -153,6 +185,13 @@
       </label>
     {/if}
     <label>
+      Inhalt
+      <select bind:value={nurMaengel}>
+        <option value={false}>alle Hydranten</option>
+        <option value={true}>nur Mängel (Meldung ans Wasserwerk)</option>
+      </select>
+    </label>
+    <label>
       Fotos
       <select bind:value={fotoArt}>
         <option value="keine">keine</option>
@@ -164,6 +203,18 @@
   <button class="voll" onclick={drucken} disabled={fotosLaden || alleZeilen.length === 0}>
     {fotosLaden ? 'Fotos werden geladen …' : 'Drucken / als PDF speichern'}
   </button>
+  {#if nurMaengel && alleZeilen.length}
+    <div class="meldeknoepfe">
+      <a class="maillink" href={mailLink}>E-Mail vorbereiten</a>
+      <button class="sekundaer" onclick={kopieren}>Text kopieren</button>
+    </div>
+    {#if kopiert}<p class="leise">{kopiert}</p>{/if}
+    <p class="leise">
+      Die E-Mail enthält die Mängelliste mit Kartenlinks. Anhänge kann eine App so nicht
+      mitgeben: das PDF erst speichern und dann selbst anhängen. Bei sehr langen Listen
+      kürzen manche Mail-Apps den Text, dann besser „Text kopieren“.
+    </p>
+  {/if}
   {#if fotoFehler}<p class="meldung fehler">{fotoFehler}</p>{/if}
   <p class="leise">
     Im Druckdialog „Als PDF speichern“ wählen. Am iPhone: Teilen → Drucken, dann mit zwei
@@ -173,16 +224,25 @@
 
 <article class="bericht" bind:this={bericht}>
   <header class="kopf">
-    <h1>Hydrantenkontrolle {jahr}{bereich ? ` · Bereich ${bereich}` : ''}</h1>
+    <h1>{titel} {jahr}{bereich ? ` · Bereich ${bereich}` : ''}</h1>
     <p>
-      Stand {lokalesDatum(jetzt.toISOString())} · {summe.gesamt} Hydranten: {summe.ok} OK,
-      {summe.maengel} mit Mangel bzw. nicht auffindbar, {summe.offen} offen
+      Stand {lokalesDatum(jetzt.toISOString())} ·
+      {#if nurMaengel}
+        {summe.maengel} Hydranten mit Mangel bzw. nicht auffindbar
+      {:else}
+        {summe.gesamt} Hydranten: {summe.ok} OK, {summe.maengel} mit Mangel bzw. nicht auffindbar,
+        {summe.offen} offen
+      {/if}
       {#if einstellungen.erfasser}· erstellt von {einstellungen.erfasser}{/if}
     </p>
   </header>
 
   {#if alleZeilen.length === 0}
-    <p>Für {jahr} gibt es weder ein Hydrantenverzeichnis noch Erfassungen.</p>
+    <p>
+      {nurMaengel
+        ? `Für ${jahr} sind keine Mängel erfasst.`
+        : `Für ${jahr} gibt es weder ein Hydrantenverzeichnis noch Erfassungen.`}
+    </p>
   {/if}
 
   {#snippet tabelle(titel, zeilen)}
@@ -214,7 +274,12 @@
             <td class="haken">{x(s.schildDefekt)}</td>
             <td class="haken">{x(s.kappeDefekt)}</td>
             <td class="haken">{x(s.entwaessertNicht)}</td>
-            <td>{s.offen ? 'offen' : s.sonstiges}{z.erfassung?.fotoIds?.length ? ' 📷' : ''}</td>
+            <td>
+              {s.offen ? 'offen' : s.sonstiges}{z.erfassung?.fotoIds?.length ? ' 📷' : ''}
+              {#if nurMaengel && positionVon(z)}
+                <a href={kartenLink(positionVon(z))} target="_blank" rel="noopener">Karte</a>
+              {/if}
+            </td>
             <td class="datum">
               {datum(z.erfassung)}{#if z.erfassung?.erfasser}<br />{z.erfassung.erfasser}{/if}
             </td>
@@ -256,6 +321,30 @@
 </article>
 
 <style>
+  .meldeknoepfe {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+  }
+  .meldeknoepfe > * {
+    flex: 1;
+  }
+  .maillink {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 52px;
+    border: 2px solid var(--rand);
+    border-radius: 12px;
+    background: var(--karte);
+    color: var(--text);
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .maillink:focus-visible {
+    outline: 3px solid var(--fokus);
+    outline-offset: 2px;
+  }
   .titel {
     display: flex;
     align-items: center;

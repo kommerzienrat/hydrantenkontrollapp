@@ -13,6 +13,7 @@
   import { STATUS } from '../lib/katalog.js'
   import { jahrVon, normNr } from '../lib/merge.js'
   import { erfassungenProNr, positionenFuerVerzeichnis } from '../lib/verzeichnis.js'
+  import { istApple, navigationsLink } from '../lib/unterwegs.js'
 
   let { erfassungen, verzeichnis = [], einstellungen = {}, doppelt, nahe, onbearbeiten, onpruefen } = $props()
 
@@ -233,6 +234,12 @@
     knopf.textContent = 'Prüfen'
     knopf.addEventListener('click', () => onpruefen(e))
     box.append(knopf)
+    const navi = document.createElement('a')
+    navi.href = navigationsLink(position, istApple())
+    navi.target = '_blank'
+    navi.rel = 'noopener'
+    navi.textContent = 'Navigation starten'
+    box.append(navi)
     return box
   }
 
