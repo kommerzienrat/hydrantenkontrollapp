@@ -113,7 +113,9 @@
   let letzteAenderung = $state(null)
   let speicherFehler = $state('')
   $effect(() => {
-    if (!bearbeiten) platzieren = ''
+    if (bearbeiten) return
+    platzieren = ''
+    letzteAenderung = null
   })
 
   let mitPosition = $derived(gefiltert.filter((e) => e.position))

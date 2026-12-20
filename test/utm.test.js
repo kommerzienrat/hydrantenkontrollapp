@@ -33,6 +33,8 @@ test('survey cells: zone prefix, decimal comma, Gauß-Krüger and junk', () => {
   }
   assert.ok(entfernungMeter(utmAusZellen('33390000', '5820000'), { lat: 52.51899531, lon: 13.37881177 }) < 0.5)
   assert.deepEqual(utmAusZellen('3535000', '5794000'), { fehler: 'gauss-krueger' })
+  // Swapped columns are detected by the number of digits.
+  assert.ok(entfernungMeter(utmAusZellen('5794000', '32535000'), erwartet) < 0.5)
   assert.equal(utmAusZellen('', ''), null)
   assert.equal(utmAusZellen('abc', '5794000'), null)
   assert.equal(utmAusZellen('1234', '5794000'), null)

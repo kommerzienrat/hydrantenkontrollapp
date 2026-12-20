@@ -86,6 +86,21 @@ function normalisierePosition(p) {
 }
 
 /**
+ * The position of the older entry version should survive the merge: a newer
+ * GPS fix, or a protected position that the newer version does not replace
+ * on purpose (e.g. the area was changed on a device that had not received the
+ * position moved on the map yet). A non-protected position replaces a
+ * protected one only if it was set later (list import), never a GPS fix.
+ * @param {object|null} alt position of the losing (older) version
+ * @param {object|null} neu position of the winning (newer) version
+ */
+function altePositionBleibt(alt, neu) {
+  if (neuereGps(alt, neu)) return true
+  if (!GESCHUETZT.includes(alt?.quelle) || GESCHUETZT.includes(neu?.quelle)) return false
+  return !neu || neu.quelle === 'gps' || !(neu.zeit > (alt.zeit ?? ''))
+}
+
+/**
  * Merge incoming register entries into the local register (last writer wins).
  * @param {Map<string, object>} lokal local entries by nr
  * @param {object[]} eingehend
@@ -102,18 +117,12 @@ export function verzeichnisZusammenfuehren(lokal, eingehend) {
     }
     const vorhanden = gewinner.get(e.nr) ?? lokal.get(e.nr)
     if (vorhanden && e.geaendert <= vorhanden.geaendert) {
-      // Older entry, but maybe a newer GPS position.
-      if (neuereGps(e.position, vorhanden.position)) gewinner.set(e.nr, { ...vorhanden, position: e.position })
+      // Older entry, but maybe a newer GPS or a protected position.
+      if (altePositionBleibt(e.position, vorhanden.position)) gewinner.set(e.nr, { ...vorhanden, position: e.position })
       else if (!gewinner.has(e.nr)) ergebnis.unveraendert++
       continue
     }
-    // The newer version wins, but its GPS position does not replace a newer
-    // GPS fix or a protected position (e.g. street edited on a device that
-    // had not received the position moved on the map yet).
-    const behalten =
-      vorhanden &&
-      (neuereGps(vorhanden.position, e.position) ||
-        (GESCHUETZT.includes(vorhanden.position?.quelle) && e.position?.quelle === 'gps'))
+    const behalten = vorhanden && altePositionBleibt(vorhanden.position, e.position)
     gewinner.set(e.nr, behalten ? { ...e, position: vorhanden.position } : e)
   }
   for (const e of gewinner.values()) {

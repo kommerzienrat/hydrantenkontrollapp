@@ -111,8 +111,10 @@ export function erkenneSpalten(kopf) {
     if (/(^|[^a-zäöüß])breite(ngrad)?([^a-zäöüß]|$)|(^|[^a-z])lat(itude)?([^a-z]|$)/.test(z)) setze('lat', i)
     else if (/(^|[^a-zäöüß])l(ä|ae)nge(ngrad)?([^a-zäöüß]|$)|(^|[^a-z])(lon|lng|longitude)([^a-z]|$)/.test(z)) setze('lon', i)
     // ETRS89/UTM easting and northing, e.g. from a survey office export.
-    else if (/^(rechtswert|ostwert|ost|east(ing)?|e|x)\b|^utm[\s_-]*(e|x|ost|east)/.test(z)) setze('ost', i)
-    else if (/^(hochwert|nordwert|nord|north(ing)?|n|y)\b|^utm[\s_-]*(n|y|nord|north)/.test(z)) setze('nord', i)
+    // Short names only as the whole cell ("E-Mail", "Ost-West-Lage" are not
+    // coordinates). X/Y follow the German survey convention: X = Hochwert.
+    else if (/^(rechtswert|ostwert|easting)\b|^(ost|east|e|y)$|^utm[\s_-]*(e|ost|east)$/.test(z)) setze('ost', i)
+    else if (/^(hochwert|nordwert|northing)\b|^(nord|north|n|x)$|^utm[\s_-]*(n|nord|north)$/.test(z)) setze('nord', i)
     else if (/^(quelle|positionsquelle|koordinatenquelle)$/.test(z)) setze('quelle', i)
     else if (/^haus[\s.-]*(nummer|nr\.?)$/.test(z)) setze('hausnr', i)
     else if (/stra(ß|ss)e|adresse|anschrift/.test(z)) setze('strasse', i)

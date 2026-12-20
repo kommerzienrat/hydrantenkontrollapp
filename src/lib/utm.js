@@ -54,10 +54,14 @@ function meter(wert) {
  * @returns {{lat: number, lon: number} | {fehler: 'gauss-krueger'} | null} null if empty or unusable
  */
 export function utmAusZellen(ostZelle, nordZelle) {
-  const ost = meter(ostZelle)
-  const nord = meter(nordZelle)
+  let ost = meter(ostZelle)
+  let nord = meter(nordZelle)
   if (!Number.isFinite(ost) || !Number.isFinite(nord)) return null
-  const stellen = String(Math.floor(ost)).length
+  // Swapped columns (X/Y conventions differ): a 7-digit easting with a
+  // 6- or 8-digit northing can only be UTM the other way round.
+  const ziffern = (x) => String(Math.floor(x)).length
+  if (ziffern(ost) === 7 && [6, 8].includes(ziffern(nord))) [ost, nord] = [nord, ost]
+  const stellen = ziffern(ost)
   let zone = 32
   let rest = ost
   if (stellen === 8) {

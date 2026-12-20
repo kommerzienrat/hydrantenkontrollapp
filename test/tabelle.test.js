@@ -129,6 +129,8 @@ test('survey list with Rechtswert/Hochwert is converted and protected', async ()
   assert.deepEqual(erkenneSpalten(['Hydranten-Nr.', 'Straße', 'Rechtswert', 'Hochwert']), { nr: 0, strasse: 1, ost: 2, nord: 3 })
   assert.deepEqual(erkenneSpalten(['Hydrant Nr', 'Lage', 'East', 'North']), { nr: 0, standort: 1, ost: 2, nord: 3 })
   assert.deepEqual(erkenneSpalten(['Hydrant Nr', 'Lage', 'Ost', 'Nord', 'Nordstraße']), { nr: 0, standort: 1, ost: 2, nord: 3, strasse: 4 })
+  assert.deepEqual(erkenneSpalten(['Hydrant Nr', 'Lage', 'E-Mail', 'Ost-West-Lage', 'Rechtswert (ETRS89)', 'Hochwert UTM32']), { nr: 0, standort: 1, ost: 4, nord: 5 })
+  assert.deepEqual(erkenneSpalten(['Hydrant Nr', 'Lage', 'X', 'Y']), { nr: 0, standort: 1, nord: 2, ost: 3 })
   const { zeilen } = zeilenAusTabelle([
     ['Hydranten-Nr.', 'Straße', 'Rechtswert', 'Hochwert'],
     ['08-6280-01-H100', 'Weg 1', '32535000,00', '5794000,00'],
