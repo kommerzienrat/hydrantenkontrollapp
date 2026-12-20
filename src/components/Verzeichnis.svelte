@@ -147,12 +147,18 @@
         ergebnis = err.teilergebnis
         abbruch = err
       }
+      // Build on the current version: entries edited or deleted while the
+      // lookup ran (it takes about a second per address) are left alone.
+      const aktuell = (e) => {
+        const jetzt = proNr.get(e.nr)
+        return jetzt && !jetzt.geloescht && jetzt.geaendert === e.geaendert ? jetzt : null
+      }
       await speichere(
         auswahl
-          .filter((e) => ergebnis.positionen.has(e.nr))
+          .filter((e) => ergebnis.positionen.has(e.nr) && aktuell(e))
           .map((e) => {
             const p = ergebnis.positionen.get(e.nr)
-            return bearbeiteEintrag(e, { position: { lat: p.lat, lon: p.lon, quelle: 'adresse' } }, einstellungen.erfasser)
+            return bearbeiteEintrag(aktuell(e), { position: { lat: p.lat, lon: p.lon, quelle: 'adresse' } }, einstellungen.erfasser)
           }),
       )
       if (abbruch) {

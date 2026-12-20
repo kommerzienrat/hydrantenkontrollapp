@@ -45,3 +45,11 @@ test('GPS of an inspection beats the address position; nearest lookup', () => {
   const n = naechsteImVerzeichnis({ lat: 51.0, lon: 9.0 }, vz, pos)
   assert.deepEqual(n.map((x) => x.eintrag.nr), ['2'])
 })
+
+test('changing the street drops the geocoded position, other edits keep it', async () => {
+  const { bearbeiteEintrag } = await import('../src/lib/verzeichnis.js')
+  const alt = { nr: '1', nrAnzeige: '1', strasse: 'Am Ring 7', position: { lat: 1, lon: 2, quelle: 'adresse' }, geaendert: '2026-01-01T00:00:00.000Z' }
+  assert.equal(bearbeiteEintrag(alt, { strasse: 'Am Ring 9' }, 'x').position, null)
+  assert.deepEqual(bearbeiteEintrag(alt, { bereich: 'A' }, 'x').position, alt.position)
+  assert.deepEqual(bearbeiteEintrag(alt, { strasse: 'Am Ring 7' }, 'x').position, alt.position)
+})

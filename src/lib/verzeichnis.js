@@ -91,12 +91,16 @@ export function verzeichnisZusammenfuehren(lokal, eingehend) {
  */
 export function bearbeiteEintrag(alt, aenderung, von) {
   const anzeige = String(aenderung.nrAnzeige ?? alt?.nrAnzeige ?? '').trim()
+  // A new address makes the geocoded position of the old one wrong.
+  const neueAdresse =
+    alt && 'strasse' in aenderung && !('position' in aenderung) && aenderung.strasse !== alt.strasse
   return {
     strasse: '',
     standort: '',
     bereich: '',
     ...(alt ?? {}),
     ...aenderung,
+    ...(neueAdresse ? { position: null } : {}),
     nr: normNr(anzeige),
     nrAnzeige: anzeige,
     geaendert: naechsterZeitstempel(alt?.geaendert),

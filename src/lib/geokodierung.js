@@ -98,11 +98,17 @@ async function frageEinmal(strasse, { ort, plz }, signal) {
 
 const warte = (ms, signal) =>
   new Promise((ok, fehler) => {
-    const t = setTimeout(ok, ms)
-    signal?.addEventListener('abort', () => {
+    let t
+    const abbruch = () => {
       clearTimeout(t)
       fehler(new DOMException('Abgebrochen', 'AbortError'))
-    })
+    }
+    if (signal?.aborted) return abbruch()
+    t = setTimeout(() => {
+      signal?.removeEventListener('abort', abbruch)
+      ok()
+    }, ms)
+    signal?.addEventListener('abort', abbruch, { once: true })
   })
 
 /**
