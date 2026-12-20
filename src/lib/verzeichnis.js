@@ -251,31 +251,71 @@ export function gpsInsVerzeichnis(verzeichnis, erfassungen) {
 }
 
 /**
+ * A number the register can take over automatically: the Wasserwerk format,
+ * or at least two digits with one of them not zero. Placeholders such as
+ * "?", "-", "0" or "unbekannt" would merge different hydrants into one entry.
+ */
+export function istHydrantenNr(nr) {
+  const s = String(nr ?? '').trim().toUpperCase()
+  return NR_MUSTER.test(s) || (/\d.*\d/.test(s) && /[1-9]/.test(s))
+}
+
+/** Street without house number, for matching entries of the same street. */
+function strassenTeil(strasse) {
+  return String(strasse ?? '').replace(/\s+\d+\s*[a-z]?$/i, '').trim().toLowerCase()
+}
+
+/**
  * Register entries for inspections whose number is not in the register yet
  * (a hydrant missing in the imported list, or no list at all), so its
- * position, progress and export work like for listed hydrants. A number
- * deleted from the register is only added again by an inspection after the
- * deletion. Records without a number cannot be matched and are skipped.
+ * position, progress and export work like for listed hydrants.
+ *
+ * The result depends only on synced data, so every device creates the same
+ * entry: "geaendert" is the time of the inspection and the area is taken from
+ * other entries of the same street if they all share one (else empty). That
+ * also means a deletion made after the inspection always wins, so typos
+ * deleted from the register stay deleted. Records without a usable number
+ * (see istHydrantenNr) are skipped.
  * @param {object[]} verzeichnis all entries, tombstones included
  * @param {object[]} erfassungen all records
- * @param {{ von?: string, bereich?: string }} opt editing person, area of this device
  * @returns {object[]} new entries
  */
-export function fehlendeEintraege(verzeichnis, erfassungen, { von = '', bereich = '' } = {}) {
+export function fehlendeEintraege(verzeichnis, erfassungen) {
   const vorhanden = new Map(verzeichnis.map((e) => [e.nr, e]))
   const letzte = new Map()
   for (const e of erfassungen) {
-    if (e.geloescht || !e.hydrantNr?.trim()) continue
+    if (e.geloescht || !istHydrantenNr(e.hydrantNr) || !isoZeit(e.zeitpunkt)) continue
     const nr = normNr(e.hydrantNr)
     if (!nr) continue
     const alt = letzte.get(nr)
     if (!alt || e.zeitpunkt > alt.zeitpunkt) letzte.set(nr, e)
   }
+  const bereicheProStrasse = new Map()
+  for (const e of verzeichnis) {
+    if (e.geloescht || !e.bereich) continue
+    const s = strassenTeil(e.strasse)
+    if (!s) continue
+    if (!bereicheProStrasse.has(s)) bereicheProStrasse.set(s, new Set())
+    bereicheProStrasse.get(s).add(e.bereich)
+  }
   const neu = []
   for (const [nr, r] of letzte) {
     const v = vorhanden.get(nr)
-    if (v && (!v.geloescht || v.geaendert >= r.zeitpunkt)) continue
-    neu.push(bearbeiteEintrag(v, { nrAnzeige: r.hydrantNr.trim(), strasse: (r.strasse ?? '').trim(), standort: '', bereich, position: null }, von))
+    const zeit = isoZeit(r.zeitpunkt)
+    if (v && (!v.geloescht || v.geaendert >= zeit)) continue
+    const strasse = (r.strasse ?? '').trim()
+    const bereiche = bereicheProStrasse.get(strassenTeil(strasse))
+    neu.push({
+      nr,
+      nrAnzeige: r.hydrantNr.trim().toUpperCase(),
+      strasse,
+      standort: '',
+      bereich: bereiche?.size === 1 ? [...bereiche][0] : '',
+      position: null,
+      geaendert: zeit,
+      geaendertVon: r.erfasser ?? '',
+      geloescht: false,
+    })
   }
   return neu
 }

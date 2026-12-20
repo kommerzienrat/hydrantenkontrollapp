@@ -41,19 +41,18 @@
   async function neuLaden() {
     try {
       let [erf, verz] = await Promise.all([alleErfassungen(), alleVerzeichnisEintraege()])
-      // Inspections of hydrants missing in the register get an entry (area of
-      // this device), so they are kept with position and exported.
-      const fehlend = fehlendeEintraege(verz, erf, { von: einstellungen.erfasser, bereich: einstellungen.bereich })
-      if (fehlend.length) {
-        await speichereVerzeichnis(fehlend)
-        verz = await alleVerzeichnisEintraege()
-      }
-      // Keep GPS positions of inspections in the register itself (after
-      // saving or importing records), so they survive deleted records.
-      const gps = gpsInsVerzeichnis(verz, erf)
-      if (gps.length) {
-        await speichereVerzeichnis(gps)
-        verz = await alleVerzeichnisEintraege()
+      // Inspections of hydrants missing in the register get an entry, and GPS
+      // positions are kept in the register itself, so both survive deleted
+      // records and are exported. A failure here must not block the app.
+      for (const ergaenze of [fehlendeEintraege, gpsInsVerzeichnis]) {
+        const neu = ergaenze(verz, erf)
+        if (!neu.length) continue
+        try {
+          await speichereVerzeichnis(neu)
+          verz = await alleVerzeichnisEintraege()
+        } catch (err) {
+          console.warn('Verzeichnis nicht ergänzt:', err)
+        }
       }
       ;[alle, verzeichnisRoh] = [erf, verz]
     } catch (err) {

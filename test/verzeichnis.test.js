@@ -129,11 +129,15 @@ test('inspections with an unknown number get a register entry', async () => {
     rec('', '2026-05-01T10:00:00.000Z'),
     rec('08-6280-01-H104', '2026-05-01T10:00:00.000Z', { geloescht: true }),
   ]
-  const neu = fehlendeEintraege(verz, erf, { von: 'Test', bereich: 'B' })
+  verz.push({ nr: '08-6280-01-H200', nrAnzeige: '08-6280-01-H200', strasse: 'Neuer Weg 1', bereich: 'B', geaendert: '2026-01-01T00:00:00.000Z' })
+  erf.push(rec('?', '2026-05-01T10:00:00.000Z'), rec('0', '2026-05-01T10:00:00.000Z'))
+  const neu = fehlendeEintraege(verz, erf)
   assert.deepEqual(neu.map((e) => e.nr).sort(), ['08-6280-01-H101', '08-6280-01-H103'])
   const e = neu.find((x) => x.nr === '08-6280-01-H101')
+  assert.equal(e.nrAnzeige, '08-6280-01-H101')
   assert.equal(e.strasse, 'Neuer Weg 5')
-  assert.equal(e.bereich, 'B')
+  assert.equal(e.bereich, 'B') // same street as H200
+  assert.equal(e.geaendert, '2026-05-01T10:00:00.000Z') // same on every device
   assert.equal(e.geloescht, false)
   assert.equal(fehlendeEintraege([...verz, ...neu], erf).length, 0)
 })
