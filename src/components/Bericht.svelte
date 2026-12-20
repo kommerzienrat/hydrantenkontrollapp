@@ -396,8 +396,9 @@
   table {
     width: 100%;
     /* On narrow screens the report scrolls sideways instead of squeezing
-       columns to one letter; print uses the full A4 landscape width. */
-    min-width: 52rem;
+       columns to one letter. 64rem is about the A4 landscape print width,
+       where the fixed columns leave room for "Standort". */
+    min-width: 64rem;
     border-collapse: collapse;
     /* Same column widths in every area table. */
     table-layout: fixed;
