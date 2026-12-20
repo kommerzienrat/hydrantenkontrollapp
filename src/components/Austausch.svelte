@@ -8,7 +8,19 @@
   import { markiereExportiert } from '../lib/db.js'
   import { dateiDatum, ladeHerunter, lokalesDatum, teileOderLade } from '../lib/geraet.js'
 
-  let { erfassungen, doppelt, unexportiert, einstellungen, onexportiert, ongeaendert } = $props()
+  let {
+    erfassungen,
+    doppelt,
+    unexportiert,
+    einstellungen,
+    onexportiert,
+    ongeaendert,
+    verzeichnis,
+    onverzeichnis,
+    onbericht,
+  } = $props()
+
+  let mitBereich = $derived(verzeichnis.filter((e) => e.bereich).length)
 
   let laeuft = $state('')
   let exportMeldung = $state(null)
@@ -188,7 +200,23 @@
 </section>
 
 <section>
-  <h2>3. Auswertung</h2>
+  <h2>3. Hydrantenverzeichnis und Bereiche</h2>
+  <p>
+    Liste der zu prüfenden Hydranten, z. B. aus dem Formular des Wasserwerks eingelesen, und
+    die Aufteilung in Bereiche für die Gruppen. Wird mit jedem Export weitergegeben.
+  </p>
+  <p class="leise">
+    {verzeichnis.length
+      ? `${verzeichnis.length} Hydranten im Verzeichnis, ${mitBereich} davon einem Bereich zugeordnet.`
+      : 'Noch kein Verzeichnis auf diesem Gerät.'}
+  </p>
+  <div class="knoepfe">
+    <button class="sekundaer" onclick={onverzeichnis}>Verzeichnis bearbeiten / einlesen</button>
+  </div>
+</section>
+
+<section>
+  <h2>4. Auswertung</h2>
   <p class="leise">
     {erfassungen.length} Erfassungen auf diesem Gerät{#if doppelt.size}, davon {doppelt.size} als
       Doppelprüfung markiert{/if}.
@@ -199,6 +227,9 @@
     </ul>
   {/if}
   <div class="knoepfe">
+    <button onclick={onbericht} disabled={!erfassungen.length && !verzeichnis.length}>
+      Bericht mit Fotos (PDF)
+    </button>
     <button class="sekundaer" onclick={csvLaden} disabled={!erfassungen.length}>
       Tabelle für Excel (CSV)
     </button>

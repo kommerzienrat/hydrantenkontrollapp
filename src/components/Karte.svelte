@@ -2,7 +2,8 @@
   // Last map view, kept across tab switches (e.g. map -> form -> map) for this
   // page session, so returning does not jump back to the overview.
   let letzteAnsicht = null
-  let letzteFilter = { jahr: String(new Date().getFullYear()), status: '' }
+  // bereich: null = not chosen yet, then the device's own area is used.
+  let letzteFilter = { jahr: String(new Date().getFullYear()), status: '', bereich: null }
 </script>
 
 <script>
@@ -10,9 +11,10 @@
   import { onDestroy, onMount, untrack } from 'svelte'
   import { holePosition, lokalesDatum } from '../lib/geraet.js'
   import { STATUS } from '../lib/katalog.js'
-  import { jahrVon } from '../lib/merge.js'
+  import { jahrVon, normNr } from '../lib/merge.js'
+  import { erfassungenProNr, positionenProNr } from '../lib/verzeichnis.js'
 
-  let { erfassungen, doppelt, nahe, onbearbeiten } = $props()
+  let { erfassungen, verzeichnis = [], einstellungen = {}, doppelt, nahe, onbearbeiten, onpruefen } = $props()
 
   // SVG attributes cannot use CSS variables, so the status colours are repeated
   // here (same values as --gruen, --rot, --orange in app.css).
@@ -36,8 +38,15 @@
 
   let filterJahr = $state(letzteFilter.jahr)
   let filterStatus = $state(letzteFilter.status)
+  let bereiche = $derived([...new Set(verzeichnis.map((e) => e.bereich).filter(Boolean))].sort())
+  let filterBereich = $state(
+    untrack(() => {
+      const b = letzteFilter.bereich ?? einstellungen.bereich ?? ''
+      return verzeichnis.some((e) => e.bereich === b) ? b : ''
+    }),
+  )
   $effect(() => {
-    letzteFilter = { jahr: filterJahr, status: filterStatus }
+    letzteFilter = { jahr: filterJahr, status: filterStatus, bereich: filterBereich }
   })
 
   let jahre = $derived(
@@ -46,9 +55,26 @@
   let imJahr = $derived(
     filterJahr ? erfassungen.filter((e) => jahrVon(e) === filterJahr) : erfassungen,
   )
-  let gefiltert = $derived(imJahr.filter((e) => !filterStatus || e.status === filterStatus))
+  let bereichVon = $derived(new Map(verzeichnis.map((e) => [e.nr, e.bereich])))
+  let gefiltert = $derived(
+    imJahr.filter(
+      (e) =>
+        (!filterStatus || e.status === filterStatus) &&
+        (!filterBereich || bereichVon.get(normNr(e.hydrantNr ?? '')) === filterBereich),
+    ),
+  )
+  // Register hydrants not yet inspected in the selected year, at the position
+  // of an earlier inspection (grey markers). Only with a year selected.
+  let positionen = $derived(positionenProNr(erfassungen))
+  let offene = $derived.by(() => {
+    if (!filterJahr || (filterStatus && filterStatus !== 'offen')) return []
+    const geprueft = erfassungenProNr(erfassungen, filterJahr)
+    return verzeichnis
+      .filter((e) => (!filterBereich || e.bereich === filterBereich) && !geprueft.has(e.nr) && positionen.has(e.nr))
+      .map((e) => ({ eintrag: e, position: positionen.get(e.nr) }))
+  })
   let mitPosition = $derived(gefiltert.filter((e) => e.position))
-  let ohnePosition = $derived(gefiltert.length - mitPosition.length)
+  let ohnePosition = $derived(filterStatus === 'offen' ? 0 : gefiltert.length - mitPosition.length)
 
   onMount(async () => {
     try {
@@ -91,7 +117,7 @@
   // Redraw markers whenever the filtered records change.
   $effect(() => {
     if (!bereit) return
-    zeichne(mitPosition)
+    zeichne(filterStatus === 'offen' ? [] : mitPosition, offene)
   })
 
   // Fit the view when the year filter changes, and on first draw unless a
@@ -100,13 +126,25 @@
   $effect(() => {
     if (!bereit) return
     filterJahr
+    filterBereich
     const wiederhergestellt = ersterLauf && letzteAnsicht
     ersterLauf = false
     if (!wiederhergestellt) untrack(alleZeigen)
   })
 
-  function zeichne(liste) {
+  function zeichne(liste, offen) {
     ebene.clearLayers()
+    for (const o of offen) {
+      L.circleMarker([o.position.lat, o.position.lon], {
+        radius: 8,
+        weight: 2,
+        color: '#ffffff',
+        fillColor: FARBE_UNBEKANNT,
+        fillOpacity: 0.85,
+      })
+        .bindPopup(() => popupOffen(o.eintrag), { minWidth: 200 })
+        .addTo(ebene)
+    }
     for (const e of liste) {
       const markiert = doppelt.has(e.id) || nahe.has(e.id)
       L.circleMarker([e.position.lat, e.position.lon], {
@@ -122,7 +160,7 @@
   }
 
   function alleZeigen() {
-    const punkte = mitPosition.map((e) => [e.position.lat, e.position.lon])
+    const punkte = [...mitPosition, ...offene].map((e) => [e.position.lat, e.position.lon])
     if (punkte.length === 0) return
     karte.fitBounds(punkte, { padding: [30, 30], maxZoom: 17 })
   }
@@ -166,6 +204,28 @@
     return box
   }
 
+  function popupOffen(e) {
+    const box = document.createElement('div')
+    box.className = 'popup'
+    const zeile = (tag, text, cls) => {
+      const n = document.createElement(tag)
+      n.textContent = text
+      if (cls) n.className = cls
+      box.append(n)
+    }
+    zeile('strong', `Nr. ${e.nrAnzeige}`)
+    zeile('div', `Offen${e.bereich ? ` · Bereich ${e.bereich}` : ''}`)
+    if (e.strasse) zeile('div', e.strasse)
+    if (e.standort) zeile('div', e.standort, 'leise')
+    const knopf = document.createElement('button')
+    knopf.type = 'button'
+    knopf.className = 'klein'
+    knopf.textContent = 'Prüfen'
+    knopf.addEventListener('click', () => onpruefen(e))
+    box.append(knopf)
+    return box
+  }
+
   async function standortZeigen() {
     standortLaeuft = true
     standortFehler = ''
@@ -200,7 +260,14 @@
   <select bind:value={filterStatus} aria-label="Befund">
     <option value="">Alle Befunde</option>
     {#each STATUS as s (s.wert)}<option value={s.wert}>{s.label}</option>{/each}
+    {#if verzeichnis.length}<option value="offen">Offen (noch nicht geprüft)</option>{/if}
   </select>
+  {#if bereiche.length}
+    <select bind:value={filterBereich} aria-label="Bereich">
+      <option value="">Alle Bereiche</option>
+      {#each bereiche as b (b)}<option value={b}>Bereich {b}</option>{/each}
+    </select>
+  {/if}
 </div>
 
 {#if ladeFehler}
@@ -230,18 +297,20 @@
   {#each STATUS as s (s.wert)}
     <li><span class="punkt" style:background={FARBE[s.wert]}></span>{s.label}</li>
   {/each}
+  {#if verzeichnis.length}<li><span class="punkt" style:background={FARBE_UNBEKANNT}></span>Offen (Position aus Vorjahr)</li>{/if}
   <li><span class="punkt doppelt"></span>Doppelt / in der Nähe</li>
 </ul>
 
 <p class="leise">
-  {mitPosition.length} von {gefiltert.length} Erfassungen auf der Karte{#if ohnePosition > 0}
+  {filterStatus === 'offen' ? 0 : mitPosition.length} von {filterStatus === 'offen' ? 0 : gefiltert.length} Erfassungen auf der Karte{#if ohnePosition > 0}
     , {ohnePosition} ohne GPS-Position (nur in der Liste){/if}.
+  {#if offene.length}{offene.length} offene Hydranten mit bekannter Position.{/if}
 </p>
 
 <style>
   .filter {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
     gap: 0.5rem;
     margin-bottom: 0.75rem;
   }

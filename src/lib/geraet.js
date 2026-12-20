@@ -5,6 +5,8 @@ const KEY = 'hydrantenkontrolle.einstellungen'
 /**
  * Settings stored in localStorage.
  * gpsAuto: capture the position automatically when a new inspection is started.
+ * bereich: area of the register this device works on ("" = all), preselected
+ * in list and map.
  * geraet: random id of this browser, written into each record (helps to tell
  * exports of different phones apart).
  */
@@ -22,6 +24,7 @@ export function ladeEinstellungen() {
     darstellung: 'system',
     geraet: '',
     letzterExport: null,
+    bereich: '',
     ...gespeichert,
   }
   if (!e.geraet) {

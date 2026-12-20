@@ -34,6 +34,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
+        // OCR runtime and pdf.js (about 7 MB) are only needed for importing a
+        // hydrant list, so they are loaded on demand and not precached.
+        globIgnores: ['ocr/**', '**/pdf.worker*', '**/pdf-*.js'],
         // Map tiles: keep tiles the user has viewed, so known areas work
         // offline and OSM servers see fewer requests. Only CORS responses
         // (status 200) are cached; opaque responses would inflate storage use.

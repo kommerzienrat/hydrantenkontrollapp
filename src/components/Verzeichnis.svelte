@@ -1,0 +1,511 @@
+<script>
+  import { onDestroy } from 'svelte'
+  import { strassenName, vorschlag } from '../lib/bereiche.js'
+  import { speichereVerzeichnis } from '../lib/db.js'
+  import { normNr } from '../lib/merge.js'
+  import { pruefeZeilen } from '../lib/ocrZeilen.js'
+  import {
+    NR_MUSTER,
+    aktiveEintraege,
+    bearbeiteEintrag,
+    bereichsNamen,
+    positionenProNr,
+  } from '../lib/verzeichnis.js'
+
+  let { verzeichnisRoh, erfassungen, einstellungen, ongeaendert, onzurueck } = $props()
+
+  let verzeichnis = $derived(aktiveEintraege(verzeichnisRoh))
+  // Tombstones included: re-adding a deleted number continues its history.
+  let proNr = $derived(new Map(verzeichnisRoh.map((e) => [e.nr, e])))
+
+  // --- OCR import -------------------------------------------------------
+  let laeuft = $state(false)
+  let fortschritt = $state('')
+  let fehler = $state('')
+  let meldung = $state('')
+  /** @type {{ nrAnzeige: string, strasse: string, standort: string, bild: string, seite: number }[]} */
+  let zeilen = $state([])
+  let hinweise = $derived(pruefeZeilen(zeilen))
+  let mitHinweis = $derived(hinweise.filter((h) => h.length).length)
+  let nurHinweise = $state(false)
+
+  function bilderFreigeben() {
+    for (const z of zeilen) if (z.bild) URL.revokeObjectURL(z.bild)
+  }
+  onDestroy(bilderFreigeben)
+
+  async function einlesen(event) {
+    const datei = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (!datei) return
+    laeuft = true
+    fehler = ''
+    meldung = ''
+    bilderFreigeben()
+    zeilen = []
+    try {
+      const { liesListe } = await import('../lib/ocr.js')
+      const gelesen = await liesListe(datei, (t) => (fortschritt = t))
+      zeilen = gelesen.map(({ nrAnzeige, strasse, standort, bild, seite }) => ({
+        nrAnzeige,
+        strasse,
+        standort,
+        bild,
+        seite,
+      }))
+      if (!zeilen.length) {
+        fehler =
+          'Keine Hydranten-Nummern erkannt. Tipp: Scan mit mindestens 300 dpi oder ein scharfes, gerades Foto verwenden.'
+      }
+    } catch (err) {
+      fehler = 'Einlesen fehlgeschlagen: ' + err.message
+    } finally {
+      laeuft = false
+      fortschritt = ''
+    }
+  }
+
+  function zeileHinzufuegen() {
+    zeilen.push({ nrAnzeige: '', strasse: '', standort: '', bild: '', seite: 0 })
+  }
+
+  function zeileEntfernen(i) {
+    if (zeilen[i].bild) URL.revokeObjectURL(zeilen[i].bild)
+    zeilen.splice(i, 1)
+  }
+
+  async function uebernehmen() {
+    const gueltig = zeilen.filter((z) => normNr(z.nrAnzeige))
+    if (
+      mitHinweis > 0 &&
+      !confirm(`${mitHinweis} Zeilen haben noch Hinweise (gelb markiert). Trotzdem übernehmen?`)
+    ) {
+      return
+    }
+    // Rows update existing entries (area is kept) or create new ones. Entries
+    // missing in the scan stay untouched.
+    const neu = new Map()
+    for (const z of gueltig) {
+      const nr = normNr(z.nrAnzeige)
+      const alt = neu.get(nr) ?? proNr.get(nr)
+      const aenderung = { nrAnzeige: z.nrAnzeige.trim(), strasse: z.strasse.trim(), standort: z.standort.trim() }
+      if (
+        alt &&
+        !alt.geloescht &&
+        alt.nrAnzeige === aenderung.nrAnzeige &&
+        alt.strasse === aenderung.strasse &&
+        alt.standort === aenderung.standort
+      ) {
+        continue
+      }
+      neu.set(nr, bearbeiteEintrag(alt, aenderung, einstellungen.erfasser))
+    }
+    try {
+      await speichereVerzeichnis([...neu.values()])
+      await ongeaendert()
+      meldung = `${neu.size} Einträge übernommen (${gueltig.length - neu.size} unverändert).`
+      bilderFreigeben()
+      zeilen = []
+    } catch (err) {
+      fehler = 'Speichern fehlgeschlagen: ' + err.message
+    }
+  }
+
+  // --- Register and areas ---------------------------------------------
+  let anzahl = $state(4)
+  let bereichMeldung = $state('')
+  let positionen = $derived(positionenProNr(erfassungen))
+  let namen = $derived(
+    [...new Set([...bereichsNamen(anzahl), ...verzeichnis.map((e) => e.bereich).filter(Boolean)])].sort(),
+  )
+  let proBereich = $derived.by(() => {
+    const m = new Map()
+    for (const e of verzeichnis) m.set(e.bereich || '–', (m.get(e.bereich || '–') ?? 0) + 1)
+    return [...m].sort((a, b) => a[0].localeCompare(b[0]))
+  })
+  let strassen = $derived.by(() => {
+    const m = new Map()
+    for (const e of verzeichnis) {
+      const key = strassenName(e.strasse) || '(ohne Straße)'
+      if (!m.has(key)) m.set(key, { name: e.strasse.replace(/\s+\d+\s*[a-z]?$/i, '') || '(ohne Straße)', eintraege: [] })
+      m.get(key).eintraege.push(e)
+    }
+    return [...m.values()]
+  })
+
+  async function speichere(eintraege) {
+    if (!eintraege.length) return
+    try {
+      await speichereVerzeichnis(eintraege)
+      await ongeaendert()
+    } catch (err) {
+      fehler = 'Speichern fehlgeschlagen: ' + err.message
+    }
+  }
+
+  async function vorschlagAnwenden() {
+    if (
+      verzeichnis.some((e) => e.bereich) &&
+      !confirm('Die bisherige Aufteilung wird überschrieben. Fortfahren?')
+    ) {
+      return
+    }
+    const { zuordnung, art } = vorschlag(verzeichnis, positionen, anzahl)
+    await speichere(
+      verzeichnis
+        .filter((e) => zuordnung.get(e.nr) !== e.bereich)
+        .map((e) => bearbeiteEintrag(e, { bereich: zuordnung.get(e.nr) }, einstellungen.erfasser)),
+    )
+    bereichMeldung =
+      art === 'geografisch'
+        ? 'Aufgeteilt nach GPS-Positionen der letzten Prüfungen.'
+        : 'Aufgeteilt nach Straßen in Reihenfolge der Nummern. Noch keine ausreichenden GPS-Positionen; bitte prüfen und ggf. Straßen umverteilen.'
+  }
+
+  function bereichFuer(eintraege, bereich) {
+    return speichere(
+      eintraege
+        .filter((e) => e.bereich !== bereich)
+        .map((e) => bearbeiteEintrag(e, { bereich }, einstellungen.erfasser)),
+    )
+  }
+
+  function feldAendern(e, feld, wert) {
+    if ((e[feld] ?? '') === wert.trim()) return
+    return speichere([bearbeiteEintrag(e, { [feld]: wert.trim() }, einstellungen.erfasser)])
+  }
+
+  function eintragLoeschen(e) {
+    if (!confirm(`Hydrant ${e.nrAnzeige} aus dem Verzeichnis löschen? Erfassungen bleiben erhalten.`)) return
+    return speichere([bearbeiteEintrag(e, { geloescht: true }, einstellungen.erfasser)])
+  }
+
+  function alleLoeschen() {
+    if (!confirm(`Alle ${verzeichnis.length} Einträge des Verzeichnisses löschen? Erfassungen bleiben erhalten.`)) return
+    return speichere(verzeichnis.map((e) => bearbeiteEintrag(e, { geloescht: true }, einstellungen.erfasser)))
+  }
+
+  let neuNr = $state('')
+  let neuStrasse = $state('')
+  let neuStandort = $state('')
+
+  async function neuHinzufuegen(event) {
+    event.preventDefault()
+    const nr = normNr(neuNr)
+    if (!nr) return
+    const alt = proNr.get(nr)
+    if (alt && !alt.geloescht) {
+      fehler = `Nummer ${neuNr.trim()} ist schon im Verzeichnis.`
+      return
+    }
+    fehler = ''
+    await speichere([
+      bearbeiteEintrag(
+        alt,
+        { nrAnzeige: neuNr.trim(), strasse: neuStrasse.trim(), standort: neuStandort.trim(), bereich: '' },
+        einstellungen.erfasser,
+      ),
+    ])
+    neuNr = neuStrasse = neuStandort = ''
+  }
+</script>
+
+<div class="titel">
+  <button class="sekundaer klein" onclick={onzurueck}>← Zurück</button>
+  <h2>Hydrantenverzeichnis</h2>
+</div>
+
+{#if fehler}<p class="meldung fehler" role="alert">{fehler}</p>{/if}
+
+<section>
+  <h3>Liste einlesen (PDF oder Foto)</h3>
+  <p>
+    Den Scan des Wasserwerk-Formulars (PDF) oder ein Foto der Liste wählen. Die Texterkennung
+    läuft nur in diesem Browser, nichts wird hochgeladen. Danach jede Zeile mit dem Ausschnitt
+    vergleichen und korrigieren.
+  </p>
+  <p class="leise">
+    Beim ersten Mal werden ca. 7 MB für die Texterkennung geladen. Dauer: etwa 10 bis 30 Sekunden
+    pro Seite.
+  </p>
+  <label class="dateiknopf" class:gesperrt={laeuft}>
+    {laeuft ? 'Lese ein …' : 'PDF oder Bild auswählen'}
+    <input type="file" accept="application/pdf,.pdf,image/*" disabled={laeuft} onchange={einlesen} />
+  </label>
+  {#if fortschritt}<p class="meldung" aria-live="polite">{fortschritt}</p>{/if}
+  {#if meldung}<p class="meldung erfolg">{meldung}</p>{/if}
+
+  {#if zeilen.length}
+    <p>
+      <strong>{zeilen.length} Zeilen erkannt</strong>{#if mitHinweis}, davon {mitHinweis} mit Hinweis (gelb){/if}.
+      Ausschnitt links, erkannter Text darunter.
+    </p>
+    {#if mitHinweis}
+      <label class="schalter">
+        <input type="checkbox" bind:checked={nurHinweise} /> Nur Zeilen mit Hinweis zeigen
+      </label>
+    {/if}
+    <ol class="korrektur">
+      {#each zeilen as z, i (z)}
+        {#if !nurHinweise || hinweise[i].length}
+          <li class:hinweis={hinweise[i].length}>
+            {#if z.bild}<img src={z.bild} alt="Ausschnitt Seite {z.seite}" />{/if}
+            <div class="felder">
+              <input
+                type="text"
+                bind:value={z.nrAnzeige}
+                aria-label="Hydranten-Nummer"
+                class="nr"
+                class:ungueltig={!NR_MUSTER.test(z.nrAnzeige)}
+              />
+              <input type="text" bind:value={z.strasse} aria-label="Straße" placeholder="Straße" />
+              <input type="text" bind:value={z.standort} aria-label="Standort" placeholder="Standort" />
+              <button class="sekundaer klein" aria-label="Zeile entfernen" onclick={() => zeileEntfernen(i)}>✕</button>
+            </div>
+            {#if hinweise[i].length}<p class="leise">⚠ {hinweise[i].join(' · ')}</p>{/if}
+          </li>
+        {/if}
+      {/each}
+    </ol>
+    <div class="knoepfe">
+      <button class="sekundaer" onclick={zeileHinzufuegen}>+ Zeile</button>
+      <button onclick={uebernehmen}>In Verzeichnis übernehmen</button>
+    </div>
+  {/if}
+</section>
+
+<section>
+  <h3>Bereiche für die Gruppen</h3>
+  {#if verzeichnis.length === 0}
+    <p class="leise">Erst eine Liste einlesen oder Hydranten unten hinzufügen.</p>
+  {:else}
+    <p>
+      Jede Gruppe prüft ihren Bereich. Die Aufteilung kommt mit dem Export auf alle Geräte; dort
+      unter <em>Einstellungen → Mein Bereich</em> den eigenen Bereich wählen.
+    </p>
+    <div class="reihe">
+      <label class="feld">
+        Anzahl Gruppen
+        <select bind:value={anzahl}>
+          {#each [2, 3, 4, 5, 6, 8] as n (n)}<option value={n}>{n}</option>{/each}
+        </select>
+      </label>
+      <button onclick={vorschlagAnwenden}>Aufteilung vorschlagen</button>
+    </div>
+    {#if bereichMeldung}<p class="meldung">{bereichMeldung}</p>{/if}
+    <p class="leise">
+      {#each proBereich as [b, n], i (b)}{i ? ' · ' : ''}{b === '–' ? 'ohne Bereich' : `Bereich ${b}`}: {n}{/each}
+    </p>
+
+    <details>
+      <summary>Nach Straßen umverteilen ({strassen.length} Straßen)</summary>
+      <ul class="strassen">
+        {#each strassen as s (s.name)}
+          {@const bereiche = [...new Set(s.eintraege.map((e) => e.bereich))]}
+          <li>
+            <span>{s.name} <span class="leise">({s.eintraege.length})</span></span>
+            <select
+              value={bereiche.length === 1 ? bereiche[0] : '*'}
+              aria-label="Bereich für {s.name}"
+              onchange={(e) => bereichFuer(s.eintraege, e.currentTarget.value)}
+            >
+              {#if bereiche.length > 1}<option value="*" disabled>gemischt</option>{/if}
+              <option value="">–</option>
+              {#each namen as b (b)}<option value={b}>{b}</option>{/each}
+            </select>
+          </li>
+        {/each}
+      </ul>
+    </details>
+    <p class="meldung warnung">
+      Nach dem Aufteilen unter <em>Austausch → Alles exportieren</em> die Datei an alle Gruppen
+      schicken. Diese lesen sie unter <em>Zusammenführen</em> ein.
+    </p>
+  {/if}
+</section>
+
+<section>
+  <h3>Einträge ({verzeichnis.length})</h3>
+  {#if verzeichnis.length}
+    <details>
+      <summary>Alle Einträge bearbeiten</summary>
+      <ul class="eintraege">
+        {#each verzeichnis as e (e.nr)}
+          <li>
+            <strong>{e.nrAnzeige}</strong>
+            <input
+              type="text"
+              value={e.strasse}
+              aria-label="Straße {e.nrAnzeige}"
+              onchange={(ev) => feldAendern(e, 'strasse', ev.currentTarget.value)}
+            />
+            <input
+              type="text"
+              value={e.standort}
+              aria-label="Standort {e.nrAnzeige}"
+              onchange={(ev) => feldAendern(e, 'standort', ev.currentTarget.value)}
+            />
+            <select
+              value={e.bereich}
+              aria-label="Bereich {e.nrAnzeige}"
+              onchange={(ev) => bereichFuer([e], ev.currentTarget.value)}
+            >
+              <option value="">–</option>
+              {#each namen as b (b)}<option value={b}>{b}</option>{/each}
+            </select>
+            <button class="sekundaer klein" aria-label="{e.nrAnzeige} löschen" onclick={() => eintragLoeschen(e)}>✕</button>
+          </li>
+        {/each}
+      </ul>
+      <button class="sekundaer loeschen" onclick={alleLoeschen}>Ganzes Verzeichnis löschen</button>
+    </details>
+  {/if}
+
+  <form class="neu" onsubmit={neuHinzufuegen}>
+    <strong>Hydrant hinzufügen</strong>
+    <input type="text" bind:value={neuNr} placeholder="Nummer, z. B. 08-6280-01-H100" aria-label="Nummer" />
+    <input type="text" bind:value={neuStrasse} placeholder="Straße / Hausnummer" aria-label="Straße" />
+    <input type="text" bind:value={neuStandort} placeholder="Standort" aria-label="Standort" />
+    <button type="submit" class="sekundaer" disabled={!neuNr.trim()}>Hinzufügen</button>
+  </form>
+</section>
+
+<style>
+  .titel {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .titel h2 {
+    margin: 0;
+  }
+  section {
+    display: grid;
+    gap: 0.6rem;
+    padding: 1rem 0;
+    border-bottom: 1px solid var(--linie);
+  }
+  h3,
+  p {
+    margin: 0;
+  }
+  .gesperrt {
+    opacity: 0.6;
+    pointer-events: none;
+  }
+  .korrektur {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.6rem;
+  }
+  .korrektur li {
+    display: grid;
+    gap: 0.3rem;
+    padding: 0.5rem;
+    border: 2px solid var(--linie);
+    border-radius: 10px;
+  }
+  .korrektur li.hinweis {
+    border-color: var(--orange);
+    background: var(--warnung-bg);
+  }
+  .korrektur img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 4px;
+    background: #fff;
+  }
+  .felder {
+    display: grid;
+    grid-template-columns: 11rem 1.3fr 2fr auto;
+    gap: 0.4rem;
+  }
+  @media (max-width: 640px) {
+    .felder {
+      grid-template-columns: 1fr auto;
+    }
+    .felder input:not(.nr) {
+      grid-column: 1 / -1;
+    }
+  }
+  .nr.ungueltig {
+    border-color: var(--orange);
+    outline: 2px solid var(--orange);
+  }
+  .knoepfe,
+  .reihe {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: end;
+  }
+  .knoepfe > *,
+  .reihe > * {
+    flex: 1 1 12rem;
+  }
+  .feld {
+    display: grid;
+    gap: 0.3rem;
+    font-weight: 600;
+  }
+  .schalter {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  summary {
+    cursor: pointer;
+    font-weight: 600;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+  .strassen,
+  .eintraege {
+    list-style: none;
+    margin: 0 0 0.75rem;
+    padding: 0;
+    display: grid;
+    gap: 0.3rem;
+  }
+  .strassen li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .strassen select {
+    width: 6rem;
+  }
+  .eintraege li {
+    display: grid;
+    grid-template-columns: 10rem 1fr 1.5fr 4.5rem auto;
+    gap: 0.3rem;
+    align-items: center;
+  }
+  @media (max-width: 640px) {
+    .eintraege li {
+      grid-template-columns: 1fr 4.5rem auto;
+      padding-bottom: 0.5rem;
+      border-bottom: 1px solid var(--linie);
+    }
+    .eintraege li input {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+    .eintraege li input + input {
+      grid-row: 3;
+    }
+  }
+  .neu {
+    display: grid;
+    gap: 0.4rem;
+  }
+  .loeschen {
+    color: var(--rot-text);
+    border-color: var(--rot-text);
+  }
+</style>

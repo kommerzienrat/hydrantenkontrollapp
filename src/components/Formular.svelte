@@ -9,16 +9,26 @@
     verkleinereFoto,
   } from '../lib/geraet.js'
   import { SCHAEDEN, STATUS, TYPEN, schadensGruppen } from '../lib/katalog.js'
-  import { inDerNaehe, jahrVon, naechsterZeitstempel } from '../lib/merge.js'
+  import { inDerNaehe, jahrVon, naechsterZeitstempel, normNr } from '../lib/merge.js'
 
-  /** @type {{ erfassung: object|null, erfassungen: object[], einstellungen: object, ongespeichert: () => void, onabbrechen: () => void }} */
-  let { erfassung, erfassungen, einstellungen, ongespeichert, onabbrechen } = $props()
+  /** @type {{ erfassung: object|null, vorbelegung?: {hydrantNr: string, strasse: string}|null, erfassungen: object[], verzeichnis?: object[], einstellungen: object, ongespeichert: () => void, onabbrechen: () => void }} */
+  let {
+    erfassung,
+    vorbelegung = null,
+    erfassungen,
+    verzeichnis = [],
+    einstellungen,
+    ongespeichert,
+    onabbrechen,
+  } = $props()
 
   // The form edits a copy; nothing is written until "Speichern".
   const start = untrack(() => erfassung) ?? null
-  let hydrantNr = $state(start?.hydrantNr ?? '')
+  // Number and street for a new record opened from the register.
+  const vorgabe = untrack(() => vorbelegung) ?? null
+  let hydrantNr = $state(start?.hydrantNr ?? vorgabe?.hydrantNr ?? '')
   let typ = $state(start?.typ ?? '')
-  let strasse = $state(start?.strasse ?? '')
+  let strasse = $state(start?.strasse ?? vorgabe?.strasse ?? '')
   let status = $state(start?.status ?? '')
   let schaeden = $state([...(start?.schaeden ?? [])])
   let bemerkung = $state(start?.bemerkung ?? '')
@@ -45,6 +55,16 @@
   // shortcut to reuse number, type and street from an earlier inspection.
   let naheliegend = $derived(inDerNaehe(position, erfassungen, start?.id))
   const diesesJahr = jahrVon({ zeitpunkt: start?.zeitpunkt ?? new Date().toISOString() })
+
+  // Register entry matching the typed number (if a register exists).
+  let imVerzeichnis = $derived(
+    hydrantNr.trim() ? verzeichnis.find((e) => e.nr === normNr(hydrantNr)) : undefined,
+  )
+
+  /** Fill the street from the register when a known number is entered. */
+  function nummerGewaehlt() {
+    if (imVerzeichnis && !strasse.trim()) strasse = imVerzeichnis.strasse
+  }
 
   function uebernehmen(e) {
     hydrantNr = e.hydrantNr || hydrantNr
@@ -222,8 +242,30 @@
   <section>
     <label class="feld">
       Hydranten-Nummer
-      <input type="text" bind:value={hydrantNr} autocomplete="off" placeholder="z. B. 1234" />
+      <input
+        type="text"
+        bind:value={hydrantNr}
+        autocomplete="off"
+        placeholder={verzeichnis.length ? 'Nummer oder Straße tippen' : 'z. B. 1234'}
+        list={verzeichnis.length ? 'verzeichnis-nummern' : undefined}
+        onchange={nummerGewaehlt}
+      />
     </label>
+    {#if verzeichnis.length}
+      <datalist id="verzeichnis-nummern">
+        {#each verzeichnis as e (e.nr)}
+          <option value={e.nrAnzeige}>{[e.strasse, e.standort].filter(Boolean).join(' · ')}</option>
+        {/each}
+      </datalist>
+      {#if imVerzeichnis}
+        <p class="leise">
+          Laut Verzeichnis: {[imVerzeichnis.strasse, imVerzeichnis.standort].filter(Boolean).join(', ')}
+          {#if imVerzeichnis.bereich}(Bereich {imVerzeichnis.bereich}){/if}
+        </p>
+      {:else if hydrantNr.trim()}
+        <p class="meldung warnung">Nummer nicht im Hydrantenverzeichnis. Tippfehler oder neuer Hydrant?</p>
+      {/if}
+    {/if}
     <div class="feld">
       <span>Typ</span>
       <div class="auswahl zwei">

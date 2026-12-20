@@ -2,7 +2,9 @@
   import { onMount, untrack } from 'svelte'
   import { dauerhaftSpeichern } from '../lib/geraet.js'
 
-  let { einstellungen, onaendern } = $props()
+  let { einstellungen, verzeichnis = [], onaendern } = $props()
+
+  let bereiche = $derived([...new Set(verzeichnis.map((e) => e.bereich).filter(Boolean))].sort())
 
   let name = $state(untrack(() => einstellungen.erfasser))
   let standalone = $state(false)
@@ -37,6 +39,19 @@
     Speichern
   </button>
 </form>
+
+{#if bereiche.length}
+  <h2>Mein Bereich</h2>
+  <select
+    value={einstellungen.bereich}
+    aria-label="Mein Bereich"
+    onchange={(e) => onaendern({ bereich: e.currentTarget.value })}
+  >
+    <option value="">Alle Bereiche</option>
+    {#each bereiche as b (b)}<option value={b}>Bereich {b}</option>{/each}
+  </select>
+  <p class="leise">Liste und Karte zeigen zuerst die Hydranten dieses Bereichs.</p>
+{/if}
 
 <h2>Darstellung</h2>
 <div class="segmente" role="radiogroup" aria-label="Darstellung">

@@ -1,10 +1,14 @@
 <script>
+  import { untrack } from 'svelte'
+  import Fortschritt from './Fortschritt.svelte'
   import { lokalesDatum } from '../lib/geraet.js'
   import { STATUS } from '../lib/katalog.js'
-  import { jahrVon } from '../lib/merge.js'
+  import { jahrVon, normNr } from '../lib/merge.js'
+  import { erfassungenProNr, fortschritt } from '../lib/verzeichnis.js'
 
   let {
     erfassungen,
+    verzeichnis,
     doppelt,
     nahe,
     unexportiert,
@@ -13,7 +17,21 @@
     onneu,
     onbearbeiten,
     onaustausch,
+    onpruefen,
   } = $props()
+
+  // "hydranten": register with progress; "erfassungen": all inspection records.
+  let modus = $state('hydranten')
+  // Start with the device's own area, if it still exists in the register.
+  let bereich = $state(
+    untrack(() =>
+      einstellungen.bereich && verzeichnis.some((e) => e.bereich === einstellungen.bereich)
+        ? einstellungen.bereich
+        : '',
+    ),
+  )
+  let nurOffene = $state(false)
+  let zeigeHydranten = $derived(verzeichnis.length > 0 && modus === 'hydranten')
 
   let suche = $state('')
   let filterStatus = $state('')
@@ -56,6 +74,23 @@
   )
 
   const klasse = (wert) => STATUS.find((s) => s.wert === wert)?.klasse ?? ''
+
+  // Register hydrants of the selected area with the result of the selected year.
+  let proNr = $derived(erfassungenProNr(erfassungen, filterJahr))
+  let hydranten = $derived.by(() => {
+    const q = suche.trim().toLowerCase()
+    return verzeichnis
+      .filter((e) => !bereich || e.bereich === bereich)
+      .map((e) => ({ e, erfassung: proNr.get(e.nr) }))
+      .filter(({ erfassung }) => !nurOffene || !erfassung)
+      .filter(({ e }) => !q || [e.nrAnzeige, e.strasse, e.standort].join(' ').toLowerCase().includes(q))
+  })
+  let bekannt = $derived(new Set(verzeichnis.map((e) => e.nr)))
+  let ausserhalb = $derived(
+    imJahr.filter((e) => !e.hydrantNr || !bekannt.has(normNr(e.hydrantNr))).length,
+  )
+  const LABEL = { offen: 'offen', ok: 'OK', schaden: 'Schaden', fehlt: 'nicht auffindbar' }
+  const wer = (e) => lokalesDatum(e.zeitpunkt) + (e.erfasser ? ' · ' + e.erfasser : '')
 </script>
 
 {#if !einstellungen.erfasser}
@@ -84,6 +119,64 @@
     </button>
   {/if}
 
+  {#if verzeichnis.length}
+    <div class="modus" role="tablist">
+      <button
+        role="tab"
+        class:aktiv={modus === 'hydranten'}
+        aria-selected={modus === 'hydranten'}
+        onclick={() => (modus = 'hydranten')}>Hydranten ({verzeichnis.length})</button
+      >
+      <button
+        role="tab"
+        class:aktiv={modus === 'erfassungen'}
+        aria-selected={modus === 'erfassungen'}
+        onclick={() => (modus = 'erfassungen')}>Erfassungen ({imJahr.length})</button
+      >
+    </div>
+  {/if}
+
+  {#if zeigeHydranten}
+    <Fortschritt {verzeichnis} {erfassungen} jahr={filterJahr} bind:bereich />
+    <div class="filter">
+      <input type="search" bind:value={suche} placeholder="Suche: Nummer, Straße, Standort …" />
+      <select bind:value={filterJahr} aria-label="Jahr">
+        {#each jahre as j (j)}<option value={j}>{j}</option>{/each}
+      </select>
+      <label class="nur-offen"><input type="checkbox" bind:checked={nurOffene} /> Nur offene</label>
+    </div>
+    {#if hydranten.length === 0}
+      <p class="leer">{nurOffene ? 'In dieser Auswahl ist alles geprüft.' : 'Keine Treffer.'}</p>
+    {:else}
+      <ul class="liste">
+        {#each hydranten as { e, erfassung } (e.nr)}
+          {@const f = fortschritt(erfassung)}
+          <li>
+            <button class="eintrag {f}" onclick={() => (erfassung ? onbearbeiten(erfassung) : onpruefen(e))}>
+              <span class="zeile1">
+                <strong class="nr">{e.nrAnzeige}</strong>
+                <span class="badge {f === 'offen' ? '' : f}">{LABEL[f]}</span>
+              </span>
+              <span class="zeile">{e.strasse}{e.bereich ? ' · Bereich ' + e.bereich : ''}</span>
+              {#if e.standort}<span class="zeile leise">{e.standort}</span>{/if}
+              {#if erfassung?.schaeden?.length}
+                <span class="zeile schaeden">{erfassung.schaeden.join(', ')}</span>
+              {/if}
+              {#if erfassung}<span class="zeile leise">{wer(erfassung)}</span>{/if}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if ausserhalb > 0}
+      <p class="leise">
+        {ausserhalb}
+        {ausserhalb === 1 ? 'Erfassung gehört' : 'Erfassungen gehören'} zu keinem Hydranten im Verzeichnis
+        (Nummer fehlt oder weicht ab), siehe
+        <button class="link" onclick={() => (modus = 'erfassungen')}>Erfassungen</button>.
+      </p>
+    {/if}
+  {:else}
   <div class="zahlen">
     {#each STATUS as s (s.wert)}
       <button
@@ -149,9 +242,57 @@
       {/each}
     </ul>
   {/if}
+  {/if}
 {/if}
 
 <style>
+  .modus {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+  .modus button {
+    background: var(--karte);
+    color: var(--text);
+    border: 2px solid var(--rand);
+  }
+  .modus button.aktiv {
+    background: var(--gewaehlt-bg);
+    color: var(--gewaehlt-text);
+    border-color: var(--gewaehlt-bg);
+  }
+  .nur-offen {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-weight: 600;
+  }
+  .nur-offen input {
+    width: 24px;
+    height: 24px;
+  }
+  .eintrag.offen {
+    border-left: 6px solid var(--rand);
+  }
+  .eintrag.ok {
+    border-left: 6px solid var(--gruen);
+  }
+  .eintrag.schaden {
+    border-left: 6px solid var(--rot);
+  }
+  .eintrag.fehlt {
+    border-left: 6px solid var(--orange);
+  }
+  .link {
+    display: inline;
+    min-height: 0;
+    padding: 0;
+    background: none;
+    color: var(--fokus);
+    text-decoration: underline;
+    font-weight: 400;
+  }
   .willkommen {
     display: grid;
     gap: 1rem;

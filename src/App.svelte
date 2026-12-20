@@ -1,24 +1,32 @@
 <script>
   import { onMount } from 'svelte'
   import Austausch from './components/Austausch.svelte'
+  import Bericht from './components/Bericht.svelte'
   import Einstellungen from './components/Einstellungen.svelte'
   import Formular from './components/Formular.svelte'
   import Karte from './components/Karte.svelte'
   import Liste from './components/Liste.svelte'
+  import Verzeichnis from './components/Verzeichnis.svelte'
   import { istUnexportiert } from './lib/austausch.js'
-  import { alleErfassungen } from './lib/db.js'
+  import { alleErfassungen, alleVerzeichnisEintraege } from './lib/db.js'
   import { ladeEinstellungen, speichereEinstellungen } from './lib/geraet.js'
-  import { doppelpruefungen, naheDuplikate } from './lib/merge.js'
+  import { doppelpruefungen, naheDuplikate, jahrVon } from './lib/merge.js'
+  import { aktiveEintraege, erfassungenProNr } from './lib/verzeichnis.js'
 
   let einstellungen = $state(ladeEinstellungen())
   let alle = $state([])
   let geladen = $state(false)
   let fehler = $state('')
-  /** 'liste' | 'austausch' | 'einstellungen' | 'formular' */
+  /** 'liste' | 'karte' | 'austausch' | 'einstellungen' | 'formular' | 'verzeichnis' | 'bericht' */
   let ansicht = $state('liste')
   // Tab to return to when the form closes (list or map).
   let vorher = 'liste'
   let bearbeiten = $state(null)
+  // Prefilled fields for a new record opened from the register.
+  let vorbelegung = $state(null)
+  // Hydrant register (list of hydrants to inspect), tombstones included.
+  let verzeichnisRoh = $state([])
+  let verzeichnis = $derived(aktiveEintraege(verzeichnisRoh))
 
   // Active records, newest first. Tombstones are only kept for syncing.
   let erfassungen = $derived(
@@ -30,7 +38,7 @@
 
   async function neuLaden() {
     try {
-      alle = await alleErfassungen()
+      ;[alle, verzeichnisRoh] = await Promise.all([alleErfassungen(), alleVerzeichnisEintraege()])
     } catch (err) {
       fehler = 'Lokaler Speicher nicht verfügbar: ' + err.message
     }
@@ -51,12 +59,23 @@
 
   // The form gets its own history entry so that the Android back button
   // closes the form instead of leaving the app.
-  function oeffneFormular(erfassung) {
+  function oeffneFormular(erfassung, vorgabe = null) {
     if (ansicht !== 'formular') vorher = ansicht
     bearbeiten = erfassung
+    vorbelegung = erfassung ? null : vorgabe
     ansicht = 'formular'
     history.pushState({ formular: true }, '')
     window.scrollTo(0, 0)
+  }
+
+  /**
+   * Open a register hydrant: this year's inspection if there is one,
+   * otherwise a new record prefilled with number and street.
+   */
+  function pruefen(eintrag) {
+    const jahr = jahrVon({ zeitpunkt: new Date().toISOString() })
+    const vorhanden = erfassungenProNr(erfassungen, jahr).get(eintrag.nr)
+    oeffneFormular(vorhanden ?? null, { hydrantNr: eintrag.nrAnzeige, strasse: eintrag.strasse })
   }
 
   function schliesseFormular() {
@@ -81,7 +100,7 @@
   ]
 </script>
 
-<header>
+<header class="app-kopf">
   <div class="kopf">
     <img src="{import.meta.env.BASE_URL}icon.svg" alt="" width="40" height="40" />
     <h1>Hydrantenkontrolle</h1>
@@ -108,7 +127,9 @@
   {:else if ansicht === 'formular'}
     <Formular
       erfassung={bearbeiten}
+      {vorbelegung}
       {erfassungen}
+      {verzeichnis}
       {einstellungen}
       ongespeichert={async () => {
         await neuLaden()
@@ -119,17 +140,27 @@
   {:else if ansicht === 'liste'}
     <Liste
       {erfassungen}
+      {verzeichnis}
       {doppelt}
       {nahe}
       {unexportiert}
       {einstellungen}
+      onpruefen={pruefen}
       onnamen={(erfasser) => einstellungenAendern({ erfasser })}
       onneu={() => oeffneFormular(null)}
       onbearbeiten={oeffneFormular}
       onaustausch={() => (ansicht = 'austausch')}
     />
   {:else if ansicht === 'karte'}
-    <Karte {erfassungen} {doppelt} {nahe} onbearbeiten={oeffneFormular} />
+    <Karte
+      {erfassungen}
+      {verzeichnis}
+      {einstellungen}
+      {doppelt}
+      {nahe}
+      onbearbeiten={oeffneFormular}
+      onpruefen={pruefen}
+    />
   {:else if ansicht === 'austausch'}
     <Austausch
       {erfassungen}
@@ -138,9 +169,22 @@
       {einstellungen}
       onexportiert={() => einstellungenAendern({ letzterExport: new Date().toISOString() })}
       ongeaendert={neuLaden}
+      {verzeichnis}
+      onverzeichnis={() => (ansicht = 'verzeichnis')}
+      onbericht={() => (ansicht = 'bericht')}
     />
+  {:else if ansicht === 'verzeichnis'}
+    <Verzeichnis
+      {verzeichnisRoh}
+      {erfassungen}
+      {einstellungen}
+      ongeaendert={neuLaden}
+      onzurueck={() => (ansicht = 'austausch')}
+    />
+  {:else if ansicht === 'bericht'}
+    <Bericht {erfassungen} {verzeichnis} {einstellungen} onzurueck={() => (ansicht = 'austausch')} />
   {:else}
-    <Einstellungen {einstellungen} onaendern={einstellungenAendern} />
+    <Einstellungen {einstellungen} {verzeichnis} onaendern={einstellungenAendern} />
   {/if}
 </main>
 
