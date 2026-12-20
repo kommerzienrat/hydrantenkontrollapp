@@ -153,6 +153,7 @@
       if (!bearbeiten || !platzieren) return
       const e = verzeichnis.find((x) => x.nr === platzieren)
       platzieren = ''
+      auswahlOhne = ''
       if (e) setzePosition(e, ev.latlng.lat, ev.latlng.lng)
     })
     bereit = true
