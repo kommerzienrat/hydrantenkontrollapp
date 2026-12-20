@@ -10,7 +10,11 @@
 //              'gps'     taken over from an inspection on site (exact), see
 //                        gpsInsVerzeichnis(); zeit = time of that inspection
 //              'liste'   coordinates from an imported Excel/CSV list
+//              'vermessung' surveyed ETRS89/UTM coordinates from an imported list
+//              'manuell' moved on the map or typed in by hand
 //              'adresse' geocoded street address (approximate)
+//              'vermessung' and 'manuell' are protected: a GPS fix never
+//              replaces them (phone GPS is 5 to 15 m off), see GESCHUETZT.
 //              zeit = when the position was set (missing in old entries)
 // Entries are synced like records: last "geaendert" wins, deletions are
 // tombstones. A GPS position is the exception: it is merged on its own (the
@@ -52,19 +56,24 @@ export function normalisiereEintrag(e) {
   }
 }
 
-const QUELLEN = ['gps', 'liste', 'adresse']
+const QUELLEN = ['gps', 'liste', 'vermessung', 'manuell', 'adresse']
+
+/** Position sources placed deliberately; a GPS fix never replaces them. */
+export const GESCHUETZT = ['vermessung', 'manuell']
 
 /**
  * GPS position a should win over position b: b is missing or only an address,
- * or a is newer.
+ * or a is newer. A protected position b always stays.
  */
 export function neuereGps(a, b) {
   if (a?.quelle !== 'gps' || !a.zeit) return false
+  if (GESCHUETZT.includes(b?.quelle)) return false
   return !b || b.quelle === 'adresse' || a.zeit > (b.zeit ?? '')
 }
 
 /** A GPS fix taken at "zeitpunkt" should replace the stored position p. */
 function gpsErsetzt(p, zeitpunkt) {
+  if (GESCHUETZT.includes(p?.quelle)) return false
   return !p || p.quelle === 'adresse' || zeitpunkt > (p.zeit ?? '')
 }
 
@@ -98,10 +107,14 @@ export function verzeichnisZusammenfuehren(lokal, eingehend) {
       else if (!gewinner.has(e.nr)) ergebnis.unveraendert++
       continue
     }
-    gewinner.set(
-      e.nr,
-      vorhanden && neuereGps(vorhanden.position, e.position) ? { ...e, position: vorhanden.position } : e,
-    )
+    // The newer version wins, but its GPS position does not replace a newer
+    // GPS fix or a protected position (e.g. street edited on a device that
+    // had not received the position moved on the map yet).
+    const behalten =
+      vorhanden &&
+      (neuereGps(vorhanden.position, e.position) ||
+        (GESCHUETZT.includes(vorhanden.position?.quelle) && e.position?.quelle === 'gps'))
+    gewinner.set(e.nr, behalten ? { ...e, position: vorhanden.position } : e)
   }
   for (const e of gewinner.values()) {
     const alt = lokal.get(e.nr)
@@ -328,7 +341,7 @@ export function gleichePosition(a, b) {
 
 /** Short German label of a position source. */
 export function quellenText(quelle) {
-  return { gps: 'GPS', liste: 'Liste', adresse: 'Adresse' }[quelle] ?? ''
+  return { gps: 'GPS', liste: 'Liste', vermessung: 'Vermessung', manuell: 'Manuell', adresse: 'Adresse' }[quelle] ?? ''
 }
 
 /**

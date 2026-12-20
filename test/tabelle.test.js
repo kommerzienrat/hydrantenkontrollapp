@@ -123,3 +123,40 @@ test('register export with coordinates can be imported again', async () => {
   // The formula guard of the export is removed on import.
   assert.equal(zeilenAusTabelle([['Hydranten-Nr.', 'Standort'], ['08-6280-01-H100', "'- links"]]).zeilen[0].standort, '- links')
 })
+
+test('survey list with Rechtswert/Hochwert is converted and protected', async () => {
+  const { verzeichnisCsv } = await import('../src/lib/tabelle.js')
+  assert.deepEqual(erkenneSpalten(['Hydranten-Nr.', 'Straße', 'Rechtswert', 'Hochwert']), { nr: 0, strasse: 1, ost: 2, nord: 3 })
+  assert.deepEqual(erkenneSpalten(['Hydrant Nr', 'Lage', 'East', 'North']), { nr: 0, standort: 1, ost: 2, nord: 3 })
+  assert.deepEqual(erkenneSpalten(['Hydrant Nr', 'Lage', 'Ost', 'Nord', 'Nordstraße']), { nr: 0, standort: 1, ost: 2, nord: 3, strasse: 4 })
+  const { zeilen } = zeilenAusTabelle([
+    ['Hydranten-Nr.', 'Straße', 'Rechtswert', 'Hochwert'],
+    ['08-6280-01-H100', 'Weg 1', '32535000,00', '5794000,00'],
+    ['08-6280-01-H101', 'Weg 2', '3535000', '5794000'],
+    ['08-6280-01-H102', 'Weg 3', '', ''],
+  ])
+  assert.equal(zeilen[0].position.quelle, 'vermessung')
+  assert.ok(Math.abs(zeilen[0].position.lat - 52.29523558) < 1e-6)
+  assert.equal(zeilen[1].koordinatenFehler, 'gauss-krueger')
+  assert.equal(zeilen[1].position, undefined)
+  assert.equal(zeilen[2].position, undefined)
+  const hinweise = pruefeZeilen(zeilen)
+  assert.deepEqual(hinweise[0], [])
+  assert.match(hinweise[1].join(), /Gauß-Krüger/)
+  // Breite/Länge win over Rechtswert/Hochwert.
+  const beide = zeilenAusTabelle([
+    ['Hydranten-Nr.', 'Straße', 'Breite', 'Länge', 'Rechtswert', 'Hochwert'],
+    ['08-6280-01-H100', 'Weg 1', '52,1', '9,1', '32535000', '5794000'],
+  ])
+  assert.deepEqual(beide.zeilen[0].position, { lat: 52.1, lon: 9.1, quelle: 'liste' })
+  // Swapped coordinates are flagged.
+  assert.match(pruefeZeilen([{ nrAnzeige: '08-6280-01-H100', strasse: 'Weg', position: { lat: 9.6, lon: 52.3 } }])[0].join(), /außerhalb/)
+  // Export and re-import keep the protected sources.
+  const eintraege = ['08-1', '08-2'].map((nr) => ({ nr, nrAnzeige: nr, strasse: 'Weg', standort: '', bereich: '' }))
+  const positionen = new Map([
+    ['08-1', { lat: 52.3, lon: 9.6, quelle: 'manuell' }],
+    ['08-2', { lat: 52.4, lon: 9.7, quelle: 'vermessung' }],
+  ])
+  const text = dekodiere(new Uint8Array(await verzeichnisCsv(eintraege, positionen).arrayBuffer()))
+  assert.deepEqual(zeilenAusTabelle(parseCsv(text)).zeilen.map((z) => z.position.quelle), ['manuell', 'vermessung'])
+})

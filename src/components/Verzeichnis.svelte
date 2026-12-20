@@ -69,6 +69,8 @@
           bereich: 'Bereich',
           lat: 'Breite',
           lon: 'Länge',
+          ost: 'Rechtswert',
+          nord: 'Hochwert',
           quelle: 'Quelle',
         }
         const mitKoordinaten = zeilen.filter((z) => z.position).length
@@ -348,7 +350,7 @@
   <p>
     <strong>Excel (.xlsx) oder CSV:</strong> Tabelle mit Kopfzeile, z. B. „Hydranten-Nr.“,
     „Straße/Hausnummer“ (oder „Straße“ und „Hausnummer“), „Standort“, optional „Bereich“ sowie
-    „Breite“ und „Länge“.
+    „Breite“ und „Länge“ oder „Rechtswert“ und „Hochwert“ (ETRS89/UTM32).
   </p>
   <details class="anleitung">
     <summary>So wird die Tabelle vorbereitet</summary>
@@ -367,9 +369,14 @@
         <tr><td>Standort</td><td>nein¹</td><td>vor dem Haus, links</td><td>Lage, Beschreibung</td></tr>
         <tr><td>Bereich</td><td>nein</td><td>A</td><td>Gruppe, Bezirk („Bereich A“ wird zu „A“)</td></tr>
         <tr><td>Breite, Länge</td><td>nein</td><td>52,301234 und 9,600123</td><td>Breitengrad/Längengrad, lat/lon; Komma oder Punkt</td></tr>
+        <tr><td>Rechtswert, Hochwert</td><td>nein²</td><td>32535000,12 und 5794000,34</td><td>Ostwert/Nordwert, East/North; ETRS89/UTM Zone 32 in Metern, mit oder ohne „32“ vorne</td></tr>
       </tbody>
     </table>
-    <p class="leise">¹ Straße oder Standort muss vorhanden sein.</p>
+    <p class="leise">
+      ¹ Straße oder Standort muss vorhanden sein. ² Koordinaten aus der Vermessung (z. B. ETRS89/UTM32,
+      EPSG:25832) gelten als genau und werden nicht durch GPS vor Ort ersetzt. Das alte Gauß-Krüger-Format
+      wird nicht umgerechnet.
+    </p>
     <ul>
       <li>Weitere Spalten (z. B. OK, Sonstiges) stören nicht und werden ignoriert.</li>
       <li>Hydranten-Nummern in Excel als <strong>Text</strong> formatieren, sonst gehen führende Nullen verloren (0815 wird zu 815).</li>
@@ -537,8 +544,9 @@
   {#if verzeichnis.length}
     <p class="leise">
       Die GPS-Position jeder Prüfung wird automatisch im Verzeichnis gespeichert und mit ihm
-      synchronisiert. Der Export enthält alle Hydranten mit Breite und Länge (GPS, Liste oder
-      Adresse), z. B. für das Wasserwerk, und lässt sich hier wieder einlesen.
+      synchronisiert, außer die Position wurde auf der Karte gesetzt oder stammt aus der Vermessung.
+      Positionen korrigieren: <em>Karte → Positionen bearbeiten</em>. Der Export enthält alle Hydranten
+      mit Breite, Länge und Quelle, z. B. für das Wasserwerk, und lässt sich hier wieder einlesen.
     </p>
     <button
       class="sekundaer"

@@ -201,6 +201,11 @@ function ohneRestMarken(tokens, zeilenHoehe) {
   return liste
 }
 
+/** Rough bounding box of Germany, to catch swapped or wrong coordinates. */
+function inDeutschland(p) {
+  return p.lat >= 47 && p.lat <= 56 && p.lon >= 5 && p.lon <= 16
+}
+
 /**
  * Mark rows that need a look: invalid pattern, duplicates, or a prefix that
  * differs from the majority (e.g. "98-..." instead of "08-...").
@@ -227,6 +232,9 @@ export function pruefeZeilen(zeilen, { wasserwerk = false } = {}) {
     else if (muster && haeufig && z.nrAnzeige.slice(0, 2) !== haeufig) hinweise.push(`Beginnt nicht mit ${haeufig}-`)
     if (anzahl.get(z.nrAnzeige) > 1) hinweise.push('Nummer doppelt')
     if (!z.strasse) hinweise.push('Straße fehlt')
+    if (z.koordinatenFehler === 'gauss-krueger') {
+      hinweise.push('Gauß-Krüger wird nicht unterstützt, bitte als ETRS89/UTM32 exportieren')
+    } else if (z.position && !inDeutschland(z.position)) hinweise.push('Koordinate außerhalb Deutschlands')
     return hinweise
   })
 }

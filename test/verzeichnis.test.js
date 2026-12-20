@@ -141,3 +141,42 @@ test('inspections with an unknown number get a register entry', async () => {
   assert.equal(e.geloescht, false)
   assert.equal(fehlendeEintraege([...verz, ...neu], erf).length, 0)
 })
+
+test('positions placed by hand or from the survey are never replaced by GPS', async () => {
+  const { gpsInsVerzeichnis, positionenFuerVerzeichnis } = await import('../src/lib/verzeichnis.js')
+  const fest = (nr, quelle) => ({
+    nr,
+    nrAnzeige: nr,
+    strasse: 'Weg 1',
+    standort: '',
+    bereich: '',
+    position: { lat: 52.3, lon: 9.6, quelle, zeit: '2026-01-01T00:00:00.000Z' },
+    geaendert: '2026-01-01T00:00:00.000Z',
+  })
+  const verz = [fest('08-1', 'manuell'), fest('08-2', 'vermessung'), fest('08-3', 'liste')]
+  const erf = ['08-1', '08-2', '08-3'].map((nr) => ({
+    id: nr,
+    hydrantNr: nr,
+    zeitpunkt: '2026-05-01T10:00:00.000Z',
+    position: { lat: 52.3001, lon: 9.6001, genauigkeit: 8 },
+  }))
+  // Only the older list position takes over the newer GPS fix.
+  assert.deepEqual(gpsInsVerzeichnis(verz, erf).map((e) => e.nr), ['08-3'])
+  const pos = positionenFuerVerzeichnis(verz, erf)
+  assert.equal(pos.get('08-1').quelle, 'manuell')
+  assert.equal(pos.get('08-2').quelle, 'vermessung')
+  assert.equal(pos.get('08-3').quelle, 'gps')
+  // Sync: a newer GPS position from another device does not replace a protected one.
+  const gps = { lat: 52.31, lon: 9.61, quelle: 'gps', zeit: '2026-06-01T00:00:00.000Z' }
+  const lokal = new Map([['08-1', verz[0]]])
+  const r = verzeichnisZusammenfuehren(lokal, [{ ...verz[0], position: gps }])
+  assert.equal(r.unveraendert, 1)
+  const r2 = verzeichnisZusammenfuehren(lokal, [{ ...verz[0], strasse: 'Neu', geaendert: '2026-02-01T00:00:00.000Z', position: gps }])
+  // A newer entry version (street edited elsewhere) keeps the street but not its GPS position.
+  assert.equal(r2.uebernehmen[0].strasse, 'Neu')
+  assert.equal(r2.uebernehmen[0].position.quelle, 'manuell')
+  // A protected position from a newer entry version wins over a local GPS one.
+  const lokalGps = new Map([['08-1', { ...verz[0], position: gps }]])
+  const r3 = verzeichnisZusammenfuehren(lokalGps, [{ ...verz[0], geaendert: '2026-07-01T00:00:00.000Z' }])
+  assert.equal(r3.uebernehmen[0].position.quelle, 'manuell')
+})

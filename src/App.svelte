@@ -61,6 +61,13 @@
     geladen = true
   }
 
+  /** Save changed register entries (e.g. positions moved on the map); errors go to the caller. */
+  async function verzeichnisSpeichern(eintraege) {
+    // IndexedDB cannot clone reactive proxies, so store plain copies.
+    await speichereVerzeichnis($state.snapshot(eintraege))
+    await neuLaden()
+  }
+
   // Forced theme via <html data-theme>; "system" removes it so CSS follows the OS.
   $effect(() => {
     const d = einstellungen.darstellung
@@ -193,6 +200,7 @@
       {nahe}
       onbearbeiten={oeffneFormular}
       onpruefen={pruefen}
+      onverzeichnis={verzeichnisSpeichern}
     />
   {:else if ansicht === 'austausch'}
     <Austausch

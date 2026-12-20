@@ -8,7 +8,9 @@
 // the first three columns are taken as number, street and location if the
 // first column contains hydrant numbers. Optional "Breite"/"Länge" columns
 // carry coordinates; verzeichnisCsv() writes such a file for re-import.
+// Survey lists with "Rechtswert"/"Hochwert" (ETRS89/UTM) are converted.
 
+import { utmAusZellen } from './utm.js'
 import { NR_MUSTER, quellenText } from './verzeichnis.js'
 
 /** How many rows from the top are searched for the header. */
@@ -108,6 +110,9 @@ export function erkenneSpalten(kopf) {
     // "Breite (WGS84)", "GPS Breite", "Längengrad °" and the like; not "Leitungslänge".
     if (/(^|[^a-zäöüß])breite(ngrad)?([^a-zäöüß]|$)|(^|[^a-z])lat(itude)?([^a-z]|$)/.test(z)) setze('lat', i)
     else if (/(^|[^a-zäöüß])l(ä|ae)nge(ngrad)?([^a-zäöüß]|$)|(^|[^a-z])(lon|lng|longitude)([^a-z]|$)/.test(z)) setze('lon', i)
+    // ETRS89/UTM easting and northing, e.g. from a survey office export.
+    else if (/^(rechtswert|ostwert|ost|east(ing)?|e|x)\b|^utm[\s_-]*(e|x|ost|east)/.test(z)) setze('ost', i)
+    else if (/^(hochwert|nordwert|nord|north(ing)?|n|y)\b|^utm[\s_-]*(n|y|nord|north)/.test(z)) setze('nord', i)
     else if (/^(quelle|positionsquelle|koordinatenquelle)$/.test(z)) setze('quelle', i)
     else if (/^haus[\s.-]*(nummer|nr\.?)$/.test(z)) setze('hausnr', i)
     else if (/stra(ß|ss)e|adresse|anschrift/.test(z)) setze('strasse', i)
@@ -166,6 +171,12 @@ export function zeilenAusTabelle(tabelle) {
     const zeile = { nrAnzeige, strasse, standort: zelle(r, 'standort'), bereich: bereichsName(zelle(r, 'bereich')) }
     const position = koordinaten(zelle(r, 'lat'), zelle(r, 'lon'), zelle(r, 'quelle'))
     if (position) zeile.position = position
+    else if (spalten.ost !== undefined && spalten.nord !== undefined) {
+      // Breite/Länge win if both kinds are present; else convert UTM.
+      const utm = utmAusZellen(zelle(r, 'ost'), zelle(r, 'nord'))
+      if (utm?.fehler) zeile.koordinatenFehler = utm.fehler
+      else if (utm) zeile.position = { ...utm, quelle: quelleAus(zelle(r, 'quelle'), 'vermessung') }
+    }
     zeilen.push(zeile)
   }
   return { zeilen, spalten, kopf }
@@ -186,8 +197,13 @@ export function koordinaten(lat, lon, quelle = '') {
   const lo = zahl(lon)
   if (!Number.isFinite(la) || !Number.isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) return null
   if (la === 0 && lo === 0) return null
-  const q = quelle.trim().toLowerCase()
-  return { lat: la, lon: lo, quelle: q === 'gps' ? 'gps' : q === 'adresse' ? 'adresse' : 'liste' }
+  return { lat: la, lon: lo, quelle: quelleAus(quelle, 'liste') }
+}
+
+/** Source from a "Quelle" cell (as written by verzeichnisCsv), else the default. */
+function quelleAus(zelle, vorgabe) {
+  const q = String(zelle ?? '').trim().toLowerCase()
+  return ['gps', 'adresse', 'liste', 'vermessung', 'manuell'].includes(q) ? q : vorgabe
 }
 
 /** Area value from a file: "Bereich a" / "Gruppe B" / "c" -> "A" / "B" / "C". */
