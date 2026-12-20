@@ -7,7 +7,7 @@
   import {
     entfernungText,
     istApple,
-    letzterMangel,
+    letzteMaengel,
     mangelText,
     nachEntfernung,
     navigationsLink,
@@ -103,6 +103,8 @@
   )
   // "Nächste zuerst": sort by distance from the current GPS position.
   let positionen = $derived(positionenFuerVerzeichnis(verzeichnis, erfassungen))
+  // Latest defect before the shown year per hydrant, computed once per change.
+  let altMaengel = $derived(letzteMaengel(erfassungen, filterJahr || String(new Date().getFullYear())))
   let standort = $state(null)
   let standortZeit = $state(null)
   let standortLaeuft = $state(false)
@@ -214,7 +216,7 @@
       <ul class="liste">
         {#each anzeige as { item: { e, erfassung }, meter, richtung } (e.nr)}
           {@const f = fortschritt(erfassung)}
-          {@const vorher = erfassung ? null : letzterMangel(erfassungen, e.nrAnzeige, filterJahr || String(new Date().getFullYear()))}
+          {@const vorher = erfassung ? null : altMaengel.get(e.nr)}
           {@const ziel = positionen.get(e.nr)}
           <li class="mit-navi">
             <button class="eintrag {f}" onclick={() => (erfassung ? onbearbeiten(erfassung) : onpruefen(e))}>

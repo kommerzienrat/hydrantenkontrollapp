@@ -4,6 +4,7 @@ import { maengelListe, maengelText } from '../src/lib/meldung.js'
 import {
   entfernungText,
   istApple,
+  letzteMaengel,
   letzterMangel,
   nachEntfernung,
   navigationsLink,
@@ -50,6 +51,17 @@ test('last defect before the year, with chain of unresolved years', () => {
   assert.equal(letzterMangel(er, '08-1', '2028'), null) // OK in 2027
   assert.equal(letzterMangel(er, '08-2', '2027'), null)
   assert.equal(letzterMangel(er, '08-1', '2026').seit, '2025')
+})
+
+test('last defects of all hydrants in one pass', () => {
+  const er = [
+    rec('a', '2025-05-01T10:00:00Z', 'Schaden'),
+    { ...rec('b', '2025-06-01T10:00:00Z', 'nicht auffindbar'), hydrantNr: '08-2' },
+    { ...rec('c', '2025-07-01T10:00:00Z', 'Schaden'), hydrantNr: '08-3', geloescht: true },
+  ]
+  const m = letzteMaengel(er, '2026')
+  assert.deepEqual([...m.keys()].sort(), ['08-1', '08-2'])
+  assert.equal(m.get('08-2').erfassung.id, 'b')
 })
 
 test('follow-up text', () => {

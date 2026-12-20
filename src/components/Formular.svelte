@@ -61,13 +61,42 @@
   // Defect found at this hydrant in an earlier year: ask whether it was fixed.
   let vorher = $derived(letzterMangel(erfassungen, hydrantNr, diesesJahr))
   let vorjahrErgebnis = $state(start?.vorjahr?.ergebnis ?? '')
+  // What "Besteht weiter" filled in, so "Behoben" can take it back.
+  let uebernommen = null
+
+  // A different hydrant number means a different previous defect: ask again.
+  let vorjahrNr = normNr(start?.hydrantNr ?? '')
+  $effect(() => {
+    const nr = normNr(hydrantNr)
+    untrack(() => {
+      if (nr === vorjahrNr) return
+      vorjahrNr = nr
+      if (vorjahrErgebnis === 'besteht') behoben()
+      vorjahrErgebnis = ''
+    })
+  })
 
   /** "Besteht weiter": take over the previous result and defects as a starting point. */
   function bestehtWeiter() {
+    if (vorjahrErgebnis === 'besteht') return
     vorjahrErgebnis = 'besteht'
     const alt = vorher.erfassung
-    if (!status) status = alt.status
-    if (alt.status === 'Schaden') schaeden = [...new Set([...schaeden, ...(alt.schaeden ?? [])])]
+    const neueSchaeden = alt.status === 'Schaden' ? (alt.schaeden ?? []).filter((s) => !schaeden.includes(s)) : []
+    const vorStatus = status
+    // "OK" contradicts a defect that still exists.
+    if (!status || status === 'OK') status = alt.status
+    uebernommen = { vorStatus, gesetzt: status, schaeden: neueSchaeden }
+    schaeden = [...schaeden, ...neueSchaeden]
+  }
+
+  /** "Behoben": undo what "Besteht weiter" filled in. */
+  function behoben() {
+    if (uebernommen) {
+      schaeden = schaeden.filter((s) => !uebernommen.schaeden.includes(s))
+      if (status === uebernommen.gesetzt) status = uebernommen.vorStatus
+      uebernommen = null
+    }
+    vorjahrErgebnis = 'behoben'
   }
 
   // Register entry matching the typed number (if a register exists).
@@ -190,6 +219,10 @@
       fehler = 'Bitte Befund wählen: OK, Schaden oder nicht auffindbar.'
       return
     }
+    if (vorher && vorjahrErgebnis === 'besteht' && status === 'OK') {
+      fehler = 'Der Mangel aus ' + vorher.jahr + ' besteht weiter, der Befund ist aber „OK“. Bitte eins von beiden ändern.'
+      return
+    }
     if (!hydrantNr.trim() && !position) {
       fehler = 'Bitte Hydranten-Nummer eintragen oder GPS-Position erfassen.'
       return
@@ -222,7 +255,11 @@
       vorjahr:
         vorher && vorjahrErgebnis
           ? { jahr: vorher.jahr, seit: vorher.seit, ergebnis: vorjahrErgebnis, mangel: mangelText(vorher.erfassung) }
-          : null,
+          : // Previous record not on this device (or deleted): keep the synced answer
+            // as long as the number is unchanged, so an edit here does not erase it.
+            !vorher && start?.vorjahr && normNr(hydrantNr) === normNr(start.hydrantNr ?? '')
+            ? start.vorjahr
+            : null,
     }
     try {
       await speichereErfassung(
@@ -410,7 +447,7 @@
           class="sekundaer"
           class:gewaehlt={vorjahrErgebnis === 'behoben'}
           aria-pressed={vorjahrErgebnis === 'behoben'}
-          onclick={() => (vorjahrErgebnis = 'behoben')}>Behoben</button
+          onclick={behoben}>Behoben</button
         >
         <button
           class="sekundaer"

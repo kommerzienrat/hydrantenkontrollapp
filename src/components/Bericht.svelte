@@ -228,7 +228,7 @@
     <p>
       Stand {lokalesDatum(jetzt.toISOString())} ·
       {#if nurMaengel}
-        {summe.maengel} Hydranten mit Mangel bzw. nicht auffindbar
+        {summe.maengel} {summe.maengel === 1 ? 'Hydrant' : 'Hydranten'} mit Mangel bzw. nicht auffindbar
       {:else}
         {summe.gesamt} Hydranten: {summe.ok} OK, {summe.maengel} mit Mangel bzw. nicht auffindbar,
         {summe.offen} offen

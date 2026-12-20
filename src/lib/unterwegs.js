@@ -75,16 +75,34 @@ export function nachEntfernung(liste, positionVon, standort) {
 export function letzterMangel(erfassungen, hydrantNr, jahr) {
   const nr = normNr(hydrantNr ?? '')
   if (!nr) return null
-  let letzte = null
+  return letzteMaengel(erfassungen, jahr, nr).get(nr) ?? null
+}
+
+/**
+ * letzterMangel() for all hydrants at once, in one pass over the records.
+ * @param {object[]} erfassungen active records
+ * @param {string} jahr year of the current inspection
+ * @param {string} [nurNr] restrict to this normalised number
+ * @returns {Map<string, { erfassung: object, jahr: string, seit: string }>} by normalised number
+ */
+export function letzteMaengel(erfassungen, jahr, nurNr) {
+  const letzte = new Map()
   for (const e of erfassungen) {
-    if (e.geloescht || !e.hydrantNr || normNr(e.hydrantNr) !== nr) continue
+    if (e.geloescht || !e.hydrantNr) continue
+    const nr = normNr(e.hydrantNr)
+    if (nurNr && nr !== nurNr) continue
     if (jahrVon(e) >= jahr) continue
-    if (!letzte || e.zeitpunkt > letzte.zeitpunkt) letzte = e
+    const bisher = letzte.get(nr)
+    if (!bisher || e.zeitpunkt > bisher.zeitpunkt) letzte.set(nr, e)
   }
-  if (!letzte || (letzte.status !== 'Schaden' && letzte.status !== 'nicht auffindbar')) return null
-  const j = jahrVon(letzte)
-  const seit = letzte.vorjahr?.ergebnis === 'besteht' && letzte.vorjahr.seit ? String(letzte.vorjahr.seit) : j
-  return { erfassung: letzte, jahr: j, seit }
+  const m = new Map()
+  for (const [nr, e] of letzte) {
+    if (e.status !== 'Schaden' && e.status !== 'nicht auffindbar') continue
+    const j = jahrVon(e)
+    const seit = e.vorjahr?.ergebnis === 'besteht' && e.vorjahr.seit ? String(e.vorjahr.seit) : j
+    m.set(nr, { erfassung: e, jahr: j, seit })
+  }
+  return m
 }
 
 /** Short description of a defect record: "Schaden: Schild defekt, Verdreckt". */
