@@ -1,0 +1,82 @@
+# Technical notes
+
+Details behind the features listed in the [README](../README.md). Code paths are relative to the repository root.
+
+## Capture and storage
+
+- **Records:** IndexedDB (`src/lib/db.js`, stores `erfassungen`, `fotos`, `verzeichnis`), settings in `localStorage` (`src/lib/geraet.js`).
+- **Photos:** downscaled in the browser to 1600 px on the long side, JPEG quality 80 %.
+- **GPS:** captured automatically for new records (can be switched off under *Einstellungen*). Saving waits for a running request; "Ohne Position speichern" skips it. Overall limit 30 s, because Firefox never answers a dismissed permission prompt.
+- **Damage checklist** (`src/lib/katalog.js`): the columns of the Wasserwerk form (Schild fehlt, Schild defekt, Hydr.-Kappe defekt, Entwässert nicht) plus the remarks most often handwritten into its "Sonstiges" column (Verdreckt, Klauendeckel fehlt, Schwer zu öffnen, Kein Zugang). Entries of the first catalogue draft stay in old records; the report maps "Hinweisschild fehlt/beschädigt" and "Straßenkappe beschädigt" to the matching columns.
+- **Dark mode:** follows the system by default, can be forced under *Einstellungen → Darstellung* (`src/app.css`, applied before first paint by `index.html`).
+
+## Hydrant register and areas
+
+- Register entries (`src/lib/verzeichnis.js`): number, street, location, area, optional address position. Key is the normalised number.
+- The list view shows every register hydrant with its state for the selected year (grey open, green OK, red damage, orange not found), a progress bar and area chips. Tapping an open hydrant starts a prefilled record. The form suggests numbers from the register and warns about unknown ones.
+- **Area proposal** (`src/lib/bereiche.js`): if at least 80 % of the hydrants have a position (GPS or address), the list is split geographically into parts of equal size (recursive bisection). Otherwise streets are kept together and cut in number order (alphabetical on the Wasserwerk form) into chunks of about equal size.
+
+## Import from Excel or CSV
+
+`src/lib/tabelle.js`, Excel via [read-excel-file](https://gitlab.com/catamphetamine/read-excel-file) (loaded on demand). The old `.xls` format is not supported.
+
+- The header row is searched in the first 15 rows of each sheet; the first sheet with a usable header wins.
+- Recognised columns: number ("Hydranten-Nr.", "Hydrant Nr", plain "Nr."), street ("Straße", "Straße/Hausnummer", "Adresse"), house number ("Hausnummer", "Haus-Nr.", a second "Nr."), location ("Standort", "Lage"), area ("Bereich", "Gruppe"; "Bereich a" becomes "A").
+- Without a header, columns 1 to 3 are used, and only rows whose first cell matches the Wasserwerk number format.
+- CSV: delimiter `;`, `,` or tab (guessed from the first lines), quoted fields, UTF-8 or Windows-1252. The app's own CSV export can be read back.
+- Rows go to the same correction table as the OCR import. An area from the file is applied, otherwise existing areas are kept.
+- Users find a German guide and an empty template (`hydrantenverzeichnis_vorlage.csv`) under *Verzeichnis → Liste einlesen → „So wird die Tabelle vorbereitet“*.
+
+## Import from a scanned PDF (OCR, no AI)
+
+The Wasserwerk form arrives as a scanned PDF (JPEG pages, rotated, no usable text layer). It is read in the browser (`src/lib/ocr.js`, `src/lib/ocrZeilen.js`):
+
+1. pdf.js renders each page at 300 dpi; photos of a list work as well.
+2. tesseract.js (WebAssembly, German LSTM model `best_int`) recognises the words with their positions. If fewer than 3 hydrant numbers are found, the page is retried rotated by 90, 270 and 180 degrees.
+3. Every word matching the number pattern (`08-6280-01-H100`) starts a row; typical confusions such as O/0 or l/1 are fixed in digit positions. Column borders are learned from where table-line characters (`| [ ]`) pile up across rows. Check boxes and handwriting are ignored.
+4. The correction table shows each row's scan snippet and flags invalid numbers, duplicates, unusual prefixes and missing streets.
+
+On the Gehrden scan (61 hydrants, 2 pages) all rows were found in about 50 s; one number needed a manual fix. The OCR runtime (about 5 MB) and pdf.js (about 1.7 MB) are loaded only when needed and are not precached. `scripts/ocr-dateien.mjs` copies the runtime to `public/ocr/`, so nothing is loaded from a CDN.
+
+## Positions: address first, GPS later
+
+- **Address:** *Verzeichnis → Adressen verorten* looks up street with house number, town and postcode at Nominatim (`src/lib/geokodierung.js`). One request per distinct address, at most one per second (usage policy), up to two retries on temporary errors (5 s, 15 s). Unknown house numbers fall back to the street. Hits more than 10 km from the median of all hits are discarded.
+- The position is stored in the register entry and synced, so the lookup is done once. After an interruption the positions found so far are kept. Streets missing in OpenStreetMap stay without position (in Gehrden 4 of 61) and are assigned by hand.
+- Data sent: street with house number, town and postcode; nothing else. The user starts the lookup explicitly.
+- **GPS:** the position of an inspection with the same number replaces the address position (`positionenFuerVerzeichnis`). With a GPS fix, the form suggests register hydrants within 60 m.
+- Changing a street in the register drops its address position.
+
+## Map
+
+Leaflet 1.9 with OpenStreetMap tiles (`src/components/Karte.svelte`), loaded only when the tab is opened. Markers are coloured by result, a yellow ring marks duplicates or nearby records, open register hydrants are grey (the popup says whether the position comes from GPS or the address). Filters: year, result, area.
+
+Viewed tiles are cached by the service worker (CacheFirst, max. 1000 tiles, 30 days, CORS responses only); there is no prefetching (OSM tile usage policy). In dark mode the tiles are shown inverted.
+
+## Sync without a server
+
+Export format (`src/lib/austausch.js`): ZIP with `daten.json` (`format: "hydrantenkontrolle"`, `formatVersion: 1`) and `fotos/<fotoId>.jpg`. `daten.json` also carries the full register (`verzeichnis`, including tombstones). Export goes through the share sheet; the fallback download has to be confirmed before records count as exported.
+
+Merging (`src/lib/merge.js`, `src/lib/verzeichnis.js`):
+
+- Records are matched by UUID, register entries by normalised number; importing the same file again is harmless.
+- The version with the later `geaendert` timestamp wins. Each edit gets a timestamp strictly later than the version it replaces, so a device whose clock is behind cannot lose its own edit.
+- Deleting creates a tombstone (`geloescht: true`) so the deletion reaches other devices.
+- Photos missing in one file are filled in when a later file contains them.
+- "Neue Erfassungen exportieren" contains only changed records; "Alles exportieren" contains the whole state, including the register (also on a device without records).
+
+## Duplicates
+
+| Case | Detection | Action |
+|---|---|---|
+| Same record imported twice | record UUID | stored once |
+| Same hydrant twice in a year, same number | normalised number + local calendar year | marked in the list |
+| Same hydrant, number missing or different | GPS within 20 m in the same year (`NAEHE_METER` in `src/lib/merge.js`) | marked as "derselbe Hydrant?" |
+| New record near an existing one | GPS within 20 m, any year | hint in the form, button to reuse number, type and street |
+
+The 20 m radius is an assumption: phone GPS is typically off by 5 to 15 m, while hydrants in built-up areas are usually 80 to 150 m apart. Nothing is merged automatically.
+
+## Evaluation
+
+- **Report** (*Austausch → Bericht mit Fotos*, `src/components/Bericht.svelte`): print view like the Wasserwerk form, one table per area, open hydrants marked "offen", optional photo appendix (none / defects only / all). Saved as PDF through the browser's print dialog (A4 landscape).
+- **CSV** for Excel: semicolon, UTF-8 with BOM, formula-like cells escaped.
+- **Photo ZIP:** files named `<number>_<date>_<n>.jpg`.
