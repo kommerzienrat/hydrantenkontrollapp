@@ -70,7 +70,7 @@
         art: 'erfolg',
         text:
           weg === 'geteilt'
-            ? `${ergebnis.anzahl} Erfassungen geteilt (${ergebnis.datei.name}, ${groesse}).`
+            ? `${ergebnis.anzahl} Erfassungen${ergebnis.verzeichnisAnzahl ? ` und ${ergebnis.verzeichnisAnzahl} Verzeichniseinträge` : ''} geteilt (${ergebnis.datei.name}, ${groesse}).`
             : `${ergebnis.datei.name} (${groesse}) wurde heruntergeladen. Datei jetzt weiterleiten.`,
       }
     } catch (err) {

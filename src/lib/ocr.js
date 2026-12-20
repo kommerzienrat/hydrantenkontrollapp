@@ -36,9 +36,9 @@ export async function liesListe(datei, meldung = () => {}) {
     // The language data is part of the app; no need to cache a second copy.
     cacheMethod: 'none',
   })
+  const alle = []
   try {
     const seiten = await seitenAlsCanvas(datei, meldung)
-    const alle = []
     for (let i = 0; i < seiten.length; i++) {
       const zeilen = await seiteLesen(worker, seiten[i], (r) =>
         meldung(`Seite ${i + 1} von ${seiten.length}: Texterkennung${r ? ` (gedreht um ${r}°)` : ''} …`),
@@ -46,6 +46,9 @@ export async function liesListe(datei, meldung = () => {}) {
       for (const z of zeilen) alle.push({ ...z, seite: i + 1 })
     }
     return alle
+  } catch (err) {
+    for (const z of alle) if (z.bild) URL.revokeObjectURL(z.bild)
+    throw err
   } finally {
     await worker.terminate()
   }

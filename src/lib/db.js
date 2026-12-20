@@ -31,12 +31,16 @@ function db() {
       }
     },
     // Another tab (with a newer app version) wants to upgrade the database:
-    // release it and reload, so that tab is not blocked and this one runs
-    // the new code as well.
-    blocking() {
-      dbPromise?.then((d) => d.close())
+    // release it so that tab is not blocked. No automatic reload, an open
+    // form here would lose its input; the app asks the user to reload.
+    blocking(_alt, _neu, event) {
+      event.target.close()
       dbPromise = undefined
-      location.reload()
+      window.dispatchEvent(new CustomEvent('hk-datenbank', { detail: 'veraltet' }))
+    },
+    // An open tab with an older app version keeps the database open.
+    blocked() {
+      window.dispatchEvent(new CustomEvent('hk-datenbank', { detail: 'blockiert' }))
     },
   })
   return dbPromise

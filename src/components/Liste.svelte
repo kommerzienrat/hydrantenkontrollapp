@@ -31,6 +31,10 @@
     ),
   )
   let nurOffene = $state(false)
+  // A later import or re-split may remove the selected area.
+  $effect(() => {
+    if (bereich && !verzeichnis.some((e) => e.bereich === bereich)) bereich = ''
+  })
   let zeigeHydranten = $derived(verzeichnis.length > 0 && modus === 'hydranten')
 
   let suche = $state('')

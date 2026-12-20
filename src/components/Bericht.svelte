@@ -81,26 +81,38 @@
     untrack(() => ladeFotos(ids, ++lauf))
   })
 
+  let fotoFehler = $state('')
+
   async function ladeFotos(ids, meinLauf) {
     fotosLaden = true
+    fotoFehler = ''
     const alt = urls
     const neu = {}
-    for (const id of ids) {
-      if (alt[id]) {
-        neu[id] = alt[id]
-        continue
-      }
-      const f = await holeFoto(id)
-      if (meinLauf !== lauf) {
-        // A newer selection is loading: drop what this run created.
-        for (const [i, u] of Object.entries(neu)) if (alt[i] !== u) URL.revokeObjectURL(u)
-        return
-      }
-      if (f) neu[id] = URL.createObjectURL(f.blob)
+    const verwerfen = () => {
+      for (const [i, u] of Object.entries(neu)) if (alt[i] !== u) URL.revokeObjectURL(u)
     }
-    for (const [id, u] of Object.entries(alt)) if (!neu[id]) URL.revokeObjectURL(u)
-    urls = neu
-    fotosLaden = false
+    try {
+      for (const id of ids) {
+        if (alt[id]) {
+          neu[id] = alt[id]
+          continue
+        }
+        const f = await holeFoto(id)
+        if (meinLauf !== lauf) {
+          // A newer selection is loading: drop what this run created.
+          verwerfen()
+          return
+        }
+        if (f) neu[id] = URL.createObjectURL(f.blob)
+      }
+      for (const [id, u] of Object.entries(alt)) if (!neu[id]) URL.revokeObjectURL(u)
+      urls = neu
+    } catch (err) {
+      verwerfen()
+      if (meinLauf === lauf) fotoFehler = 'Fotos konnten nicht geladen werden: ' + err.message
+    } finally {
+      if (meinLauf === lauf) fotosLaden = false
+    }
   }
   onDestroy(() => {
     lauf++
@@ -152,6 +164,7 @@
   <button class="voll" onclick={drucken} disabled={fotosLaden || alleZeilen.length === 0}>
     {fotosLaden ? 'Fotos werden geladen …' : 'Drucken / als PDF speichern'}
   </button>
+  {#if fotoFehler}<p class="meldung fehler">{fotoFehler}</p>{/if}
   <p class="leise">
     Im Druckdialog „Als PDF speichern“ wählen. Am iPhone: Teilen → Drucken, dann mit zwei
     Fingern in die Vorschau zoomen und erneut teilen.

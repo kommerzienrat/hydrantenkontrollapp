@@ -48,6 +48,10 @@
   $effect(() => {
     letzteFilter = { jahr: filterJahr, status: filterStatus, bereich: filterBereich }
   })
+  // A later import or re-split may remove the selected area.
+  $effect(() => {
+    if (filterBereich && !bereiche.includes(filterBereich)) filterBereich = ''
+  })
 
   let jahre = $derived(
     [...new Set([String(new Date().getFullYear()), ...erfassungen.map(jahrVon)])].sort().reverse(),

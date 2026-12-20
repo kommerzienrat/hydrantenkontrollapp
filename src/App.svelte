@@ -17,6 +17,8 @@
   let alle = $state([])
   let geladen = $state(false)
   let fehler = $state('')
+  // Database version conflict with another tab: 'veraltet' | 'blockiert' | ''
+  let dbHinweis = $state('')
   /** 'liste' | 'karte' | 'austausch' | 'einstellungen' | 'formular' | 'verzeichnis' | 'bericht' */
   let ansicht = $state('liste')
   // Tab to return to when the form closes (list or map).
@@ -84,12 +86,17 @@
   }
 
   onMount(() => {
+    const dbMeldung = (e) => (dbHinweis = e.detail)
+    window.addEventListener('hk-datenbank', dbMeldung)
     neuLaden()
     const zurueck = () => {
       if (ansicht === 'formular') ansicht = vorher
     }
     window.addEventListener('popstate', zurueck)
-    return () => window.removeEventListener('popstate', zurueck)
+    return () => {
+      window.removeEventListener('popstate', zurueck)
+      window.removeEventListener('hk-datenbank', dbMeldung)
+    }
   })
 
   const TABS = [
@@ -120,6 +127,18 @@
 </header>
 
 <main>
+  {#if dbHinweis === 'veraltet'}
+    <p class="meldung warnung" role="alert">
+      Eine neue App-Version ist in einem anderen Fenster geöffnet. Bitte offene Eingaben notieren
+      und diese Seite neu laden.
+      <button class="klein" onclick={() => location.reload()}>Neu laden</button>
+    </p>
+  {:else if dbHinweis === 'blockiert'}
+    <p class="meldung warnung" role="alert">
+      Die App ist noch in einem anderen Tab oder Fenster mit einer älteren Version geöffnet. Bitte
+      dort schließen, dann geht es hier weiter.
+    </p>
+  {/if}
   {#if fehler}
     <p class="meldung fehler">{fehler}</p>
   {:else if !geladen}

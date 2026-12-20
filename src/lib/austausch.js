@@ -47,7 +47,10 @@ function dateiTeil(text) {
 export async function erstelleExport({ nurNeue, erfasser, geraet }) {
   const alle = await alleErfassungen()
   const auswahl = nurNeue ? alle.filter(istUnexportiert) : alle
-  if (auswahl.length === 0) return null
+  const verzeichnis = await alleVerzeichnisEintraege()
+  // "Alles exportieren" must also work on a device that only holds the
+  // register (the coordinator distributing the areas before the inspection).
+  if (auswahl.length === 0 && (nurNeue || verzeichnis.length === 0)) return null
 
   const zip = new JSZip()
   const fotoOrdner = zip.folder('fotos')
@@ -65,7 +68,7 @@ export async function erstelleExport({ nurNeue, erfasser, geraet }) {
     erfasser,
     geraet,
     erfassungen: auswahl.map(fuerExport),
-    verzeichnis: await alleVerzeichnisEintraege(),
+    verzeichnis,
   }
   zip.file('daten.json', JSON.stringify(daten, null, 1), { compression: 'DEFLATE' })
   // Photos are JPEGs already, compressing them again only costs time.
@@ -80,6 +83,7 @@ export async function erstelleExport({ nurNeue, erfasser, geraet }) {
     datei: new File([blob], name, { type: 'application/zip' }),
     stand: new Map(auswahl.map((e) => [e.id, e.geaendert])),
     anzahl: auswahl.filter((e) => !e.geloescht).length,
+    verzeichnisAnzahl: verzeichnis.filter((e) => !e.geloescht).length,
   }
 }
 
