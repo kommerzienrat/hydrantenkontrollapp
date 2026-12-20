@@ -250,6 +250,36 @@ export function gpsInsVerzeichnis(verzeichnis, erfassungen) {
   return neu
 }
 
+/**
+ * Register entries for inspections whose number is not in the register yet
+ * (a hydrant missing in the imported list, or no list at all), so its
+ * position, progress and export work like for listed hydrants. A number
+ * deleted from the register is only added again by an inspection after the
+ * deletion. Records without a number cannot be matched and are skipped.
+ * @param {object[]} verzeichnis all entries, tombstones included
+ * @param {object[]} erfassungen all records
+ * @param {{ von?: string, bereich?: string }} opt editing person, area of this device
+ * @returns {object[]} new entries
+ */
+export function fehlendeEintraege(verzeichnis, erfassungen, { von = '', bereich = '' } = {}) {
+  const vorhanden = new Map(verzeichnis.map((e) => [e.nr, e]))
+  const letzte = new Map()
+  for (const e of erfassungen) {
+    if (e.geloescht || !e.hydrantNr?.trim()) continue
+    const nr = normNr(e.hydrantNr)
+    if (!nr) continue
+    const alt = letzte.get(nr)
+    if (!alt || e.zeitpunkt > alt.zeitpunkt) letzte.set(nr, e)
+  }
+  const neu = []
+  for (const [nr, r] of letzte) {
+    const v = vorhanden.get(nr)
+    if (v && (!v.geloescht || v.geaendert >= r.zeitpunkt)) continue
+    neu.push(bearbeiteEintrag(v, { nrAnzeige: r.hydrantNr.trim(), strasse: (r.strasse ?? '').trim(), standort: '', bereich, position: null }, von))
+  }
+  return neu
+}
+
 /** Same place within a metre (CSV export rounds to 6 decimals). */
 export function gleichePosition(a, b) {
   if (!a || !b) return !a && !b

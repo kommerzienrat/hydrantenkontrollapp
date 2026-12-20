@@ -110,3 +110,30 @@ test('changing the street keeps a GPS position but drops an address position', a
   assert.equal(bearbeiteEintrag(alt('adresse'), { strasse: 'Weg 2' }, 'x').position, null)
   assert.equal(bearbeiteEintrag(alt('gps'), { strasse: 'Weg 2' }, 'x').position.quelle, 'gps')
 })
+
+test('inspections with an unknown number get a register entry', async () => {
+  const { fehlendeEintraege } = await import('../src/lib/verzeichnis.js')
+  const rec = (hydrantNr, zeitpunkt, extra = {}) => ({ id: hydrantNr + zeitpunkt, hydrantNr, strasse: 'Neuer Weg 5', zeitpunkt, ...extra })
+  const verz = [
+    { nr: '08-6280-01-H100', nrAnzeige: '08-6280-01-H100', strasse: 'X', geaendert: '2026-01-01T00:00:00.000Z' },
+    // deleted after the inspection below: stays deleted
+    { nr: '08-6280-01-H102', nrAnzeige: '08-6280-01-H102', strasse: 'X', geaendert: '2026-08-01T00:00:00.000Z', geloescht: true },
+    // deleted before a newer inspection: comes back
+    { nr: '08-6280-01-H103', nrAnzeige: '08-6280-01-H103', strasse: 'X', geaendert: '2026-01-01T00:00:00.000Z', geloescht: true },
+  ]
+  const erf = [
+    rec('08-6280-01-H100', '2026-05-01T10:00:00.000Z'),
+    rec('08-6280-01-h101 ', '2026-05-01T10:00:00.000Z'),
+    rec('08-6280-01-H102', '2026-05-01T10:00:00.000Z'),
+    rec('08-6280-01-H103', '2026-05-01T10:00:00.000Z'),
+    rec('', '2026-05-01T10:00:00.000Z'),
+    rec('08-6280-01-H104', '2026-05-01T10:00:00.000Z', { geloescht: true }),
+  ]
+  const neu = fehlendeEintraege(verz, erf, { von: 'Test', bereich: 'B' })
+  assert.deepEqual(neu.map((e) => e.nr).sort(), ['08-6280-01-H101', '08-6280-01-H103'])
+  const e = neu.find((x) => x.nr === '08-6280-01-H101')
+  assert.equal(e.strasse, 'Neuer Weg 5')
+  assert.equal(e.bereich, 'B')
+  assert.equal(e.geloescht, false)
+  assert.equal(fehlendeEintraege([...verz, ...neu], erf).length, 0)
+})

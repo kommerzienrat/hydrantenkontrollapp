@@ -11,7 +11,7 @@
   import { alleErfassungen, alleVerzeichnisEintraege, speichereVerzeichnis } from './lib/db.js'
   import { ladeEinstellungen, speichereEinstellungen } from './lib/geraet.js'
   import { doppelpruefungen, naheDuplikate, jahrVon } from './lib/merge.js'
-  import { aktiveEintraege, erfassungenProNr, gpsInsVerzeichnis } from './lib/verzeichnis.js'
+  import { aktiveEintraege, erfassungenProNr, fehlendeEintraege, gpsInsVerzeichnis } from './lib/verzeichnis.js'
 
   let einstellungen = $state(ladeEinstellungen())
   let alle = $state([])
@@ -41,6 +41,13 @@
   async function neuLaden() {
     try {
       let [erf, verz] = await Promise.all([alleErfassungen(), alleVerzeichnisEintraege()])
+      // Inspections of hydrants missing in the register get an entry (area of
+      // this device), so they are kept with position and exported.
+      const fehlend = fehlendeEintraege(verz, erf, { von: einstellungen.erfasser, bereich: einstellungen.bereich })
+      if (fehlend.length) {
+        await speichereVerzeichnis(fehlend)
+        verz = await alleVerzeichnisEintraege()
+      }
       // Keep GPS positions of inspections in the register itself (after
       // saving or importing records), so they survive deleted records.
       const gps = gpsInsVerzeichnis(verz, erf)

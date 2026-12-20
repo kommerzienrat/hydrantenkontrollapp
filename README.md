@@ -15,7 +15,7 @@ Live: https://kommerzienrat.github.io/hydrantenkontrollapp/
 | Area | What it does |
 |---|---|
 | Capture | Number, type, street, result (OK / Schaden / nicht auffindbar), damage checklist following the Wasserwerk form, free text, photos, GPS |
-| Hydrant register | List of hydrants to inspect with progress per year and area; import from Excel/CSV or, via in-browser OCR, from a scanned PDF or photo; keeps the GPS position of each hydrant; export as CSV with coordinates |
+| Hydrant register | List of hydrants to inspect with progress per year and area; import from Excel/CSV or, via in-browser OCR, from a scanned PDF or photo; adds inspected hydrants missing in the list; keeps the GPS position of each hydrant; export as CSV with coordinates |
 | Areas | Proposal by position (address or GPS) or by street, adjustable per street or hydrant |
 | In the field | Open hydrants sorted by distance from the current position with direction and a navigation link (Apple Maps / Google Maps); last year's defect shown in the form and marked "behoben" or "besteht weiter" |
 | Map | OpenStreetMap with results, open hydrants and area filter; viewed tiles stay available offline |

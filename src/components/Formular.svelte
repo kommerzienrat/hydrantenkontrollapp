@@ -334,7 +334,7 @@
           {#if imVerzeichnis.bereich}(Bereich {imVerzeichnis.bereich}){/if}
         </p>
       {:else if hydrantNr.trim()}
-        <p class="meldung warnung">Nummer nicht im Hydrantenverzeichnis. Tippfehler oder neuer Hydrant?</p>
+        <p class="meldung warnung">Nummer nicht im Hydrantenverzeichnis. Tippfehler? Ein neuer Hydrant wird beim Speichern ins Verzeichnis aufgenommen.</p>
       {/if}
     {/if}
     <div class="feld">
