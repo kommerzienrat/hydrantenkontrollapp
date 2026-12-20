@@ -10,6 +10,7 @@
   } from '../lib/geraet.js'
   import { SCHAEDEN, STATUS, TYPEN, schadensGruppen } from '../lib/katalog.js'
   import { inDerNaehe, jahrVon, naechsterZeitstempel, normNr } from '../lib/merge.js'
+  import { naechsteImVerzeichnis, positionenFuerVerzeichnis } from '../lib/verzeichnis.js'
 
   /** @type {{ erfassung: object|null, vorbelegung?: {hydrantNr: string, strasse: string}|null, erfassungen: object[], verzeichnis?: object[], einstellungen: object, ongespeichert: () => void, onabbrechen: () => void }} */
   let {
@@ -60,6 +61,22 @@
   let imVerzeichnis = $derived(
     hydrantNr.trim() ? verzeichnis.find((e) => e.nr === normNr(hydrantNr)) : undefined,
   )
+
+  // Register hydrants near the GPS fix (position from an earlier GPS check or
+  // the geocoded address): helps to find the number on site. Hydrants already
+  // shown as nearby records and the one already entered are left out.
+  let verzeichnisPositionen = $derived(positionenFuerVerzeichnis(verzeichnis, erfassungen))
+  let vorschlaege = $derived.by(() => {
+    const schon = new Set(naheliegend.map((n) => normNr(n.erfassung.hydrantNr ?? '')))
+    return naechsteImVerzeichnis(position, verzeichnis, verzeichnisPositionen)
+      .filter((v) => v.eintrag.nr !== normNr(hydrantNr) && !schon.has(v.eintrag.nr))
+      .slice(0, 3)
+  })
+
+  function ausVerzeichnis(e) {
+    hydrantNr = e.nrAnzeige
+    strasse = e.strasse
+  }
 
   /** Fill the street from the register when a known number is entered. */
   function nummerGewaehlt() {
@@ -311,6 +328,16 @@
         {#if (n.hydrantNr && n.hydrantNr !== hydrantNr) || (n.typ && !typ) || (n.strasse && !strasse)}
           <button class="sekundaer klein" onclick={() => uebernehmen(n)}>Nummer, Typ und Straße übernehmen</button>
         {/if}
+      </div>
+    {/each}
+    {#each vorschlaege as { eintrag: v, meter } (v.nr)}
+      <div class="meldung">
+        Laut Verzeichnis in etwa {Math.round(meter)} m:
+        <strong>Nr. {v.nrAnzeige}</strong>{v.strasse ? ` (${v.strasse})` : ''}{v.standort ? `, ${v.standort}` : ''}.
+        {#if verzeichnisPositionen.get(v.nr)?.quelle === 'adresse'}
+          <span class="leise">Position nur aus der Adresse, bitte vor Ort prüfen.</span>
+        {/if}
+        <button class="sekundaer klein" onclick={() => ausVerzeichnis(v)}>Nummer und Straße übernehmen</button>
       </div>
     {/each}
     {#if position && position.genauigkeit > 50}

@@ -2,15 +2,17 @@
 // from the water supplier's form. Pure functions, no browser APIs, so they can
 // be tested in Node.
 //
-// Entry: { nr, nrAnzeige, strasse, standort, bereich, geaendert, geloescht }
+// Entry: { nr, nrAnzeige, strasse, standort, bereich, position, geaendert, geloescht }
 //   nr         normalised hydrant number (normNr), key of the store
 //   nrAnzeige  number as printed on the form
 //   bereich    area letter ("A", "B", ...) or "" if not assigned
+//   position   { lat, lon, quelle: 'adresse' } from geocoding the street
+//              address, or null. Only approximate (house or street level).
 // Entries are synced like records: last "geaendert" wins, deletions are
-// tombstones. Positions are not stored here; they are derived from the GPS
-// positions of inspections with the same number (positionenProNr).
+// tombstones. The GPS position of an inspection with the same number is more
+// exact and takes precedence (positionenFuerVerzeichnis).
 
-import { jahrVon, naechsterZeitstempel, normNr } from './merge.js'
+import { entfernungMeter, jahrVon, naechsterZeitstempel, normNr } from './merge.js'
 
 /** Number format of the Wasserwerk form, e.g. 08-6280-01-H100 or 08-6610-02-Ü080. */
 export const NR_MUSTER = /^\d{2}-\d{4}-\d{2}-[A-ZÄÖÜ]\d{3}$/
@@ -38,6 +40,10 @@ export function normalisiereEintrag(e) {
     strasse: text(e.strasse),
     standort: text(e.standort),
     bereich: text(e.bereich).toUpperCase(),
+    position:
+      Number.isFinite(e.position?.lat) && Number.isFinite(e.position?.lon)
+        ? { lat: e.position.lat, lon: e.position.lon, quelle: text(e.position.quelle) || 'adresse' }
+        : null,
     geaendert,
     geaendertVon: text(e.geaendertVon),
     geloescht: e.geloescht === true,
@@ -139,6 +145,40 @@ export function positionenProNr(erfassungen) {
     m.set(nr, e.position)
   }
   return m
+}
+
+/**
+ * Best known position per register hydrant: GPS of the latest inspection
+ * (exact, from the site) or else the geocoded address of the entry.
+ * @returns {Map<string, {lat: number, lon: number, quelle: 'gps'|'adresse'}>}
+ */
+export function positionenFuerVerzeichnis(verzeichnis, erfassungen) {
+  const gps = positionenProNr(erfassungen)
+  const m = new Map()
+  for (const e of verzeichnis) {
+    if (e.geloescht) continue
+    const g = gps.get(e.nr)
+    if (g) m.set(e.nr, { lat: g.lat, lon: g.lon, quelle: 'gps' })
+    else if (e.position) m.set(e.nr, { lat: e.position.lat, lon: e.position.lon, quelle: 'adresse' })
+  }
+  return m
+}
+
+/**
+ * Register hydrants near a position (e.g. the GPS fix in the form), nearest
+ * first. Address positions are only approximate, hence the generous radius.
+ * @param {{lat: number, lon: number}} position
+ * @param {object[]} verzeichnis active entries
+ * @param {Map<string, {lat: number, lon: number}>} positionen from positionenFuerVerzeichnis
+ * @returns {{ eintrag: object, meter: number }[]}
+ */
+export function naechsteImVerzeichnis(position, verzeichnis, positionen, maxMeter = 60) {
+  if (!position) return []
+  return verzeichnis
+    .filter((e) => positionen.has(e.nr))
+    .map((e) => ({ eintrag: e, meter: entfernungMeter(position, positionen.get(e.nr)) }))
+    .filter((x) => x.meter <= maxMeter)
+    .sort((a, b) => a.meter - b.meter)
 }
 
 /** Progress state of a register hydrant: "offen", or the record's status class. */

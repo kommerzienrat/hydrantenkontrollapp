@@ -17,7 +17,7 @@ Live: https://kommerzienrat.github.io/hydrantenkontrollapp/
 - **Exchange/sync:** export as ZIP via the share sheet (fallback: download, which the user has to confirm before records count as exported). Every device can import any number of export files.
 - **Evaluation:** CSV for Excel (semicolon, UTF-8 with BOM, formula-like cells escaped), photo ZIP named `<number>_<date>_<n>.jpg`.
 - **Dark mode:** follows the system setting by default; *Einstellungen → Darstellung* can force light or dark (`src/app.css`, applied before first paint by `index.html`).
-- **Map** (tab *Karte*): Leaflet 1.9 with OpenStreetMap tiles, markers coloured by result, yellow ring for duplicate or nearby records, popup with "Öffnen", filters by year, result and area, "Mein Standort". Open register hydrants are shown grey at the position of an earlier inspection (positions are derived from records, not stored in the register). Leaflet is loaded only when the tab is opened. Viewed tiles are cached by the service worker (CacheFirst, max. 1000 tiles, 30 days, CORS responses only) so known areas also work offline; there is no prefetching (OSM tile usage policy). In dark mode the tiles are shown inverted.
+- **Map** (tab *Karte*): Leaflet 1.9 with OpenStreetMap tiles, markers coloured by result, yellow ring for duplicate or nearby records, popup with "Öffnen", filters by year, result and area, "Mein Standort". Open register hydrants are shown grey: at the GPS position of an earlier inspection, otherwise at the geocoded address (the popup says which). Leaflet is loaded only when the tab is opened. Viewed tiles are cached by the service worker (CacheFirst, max. 1000 tiles, 30 days, CORS responses only) so known areas also work offline; there is no prefetching (OSM tile usage policy). In dark mode the tiles are shown inverted.
 
 ## Duplicates
 
@@ -41,7 +41,13 @@ The Wasserwerk form arrives as a scanned PDF (JPEG pages, rotated, no usable tex
 
 On the Gehrden scan (61 hydrants, 2 pages) all rows were found in about 50 s; one number needed a manual fix (`Ü080` read as `0080`). The OCR runtime (about 5 MB) and pdf.js (about 1.7 MB) are loaded only when a list is imported and are not precached by the service worker. `scripts/ocr-dateien.mjs` copies the runtime from `node_modules` to `public/ocr/` before `dev` and `build`, so nothing is loaded from a CDN.
 
-Area proposal (`src/lib/bereiche.js`): if at least 80 % of the register hydrants have a GPS position from earlier inspections, the area is split geographically into parts of equal size (recursive bisection); otherwise streets are kept together and cut in number order into chunks of about equal size. The proposal can be changed per street or per hydrant.
+## Positions: address first, GPS later
+
+- **Address (first year):** *Verzeichnis → Adressen verorten* looks up "street + house number" with town and postcode at Nominatim (OpenStreetMap), one request per distinct address, at most one per second (usage policy), with up to two retries on temporary errors (5 s, 15 s). If the house number is unknown, the street alone is used. Hits more than 10 km from the median of all hits are discarded (same street name in another town). The result is stored in the register entry (`position`, `quelle: 'adresse'`) and synced with it, so the lookup is done once by the coordinator. On an interruption the positions found so far are kept; "Fehlende verorten" continues. Streets missing in OpenStreetMap stay without position (in Gehrden 4 of 61, all on "Auf'm Eickfeld") and are assigned by street or by hand.
+- **Data sent:** street with house number, town and postcode go to nominatim.openstreetmap.org (the user starts it explicitly, the UI says so). No numbers, remarks or names.
+- **GPS (on site):** the GPS position of an inspection with the same number replaces the address position for map and area split (`positionenFuerVerzeichnis` in `src/lib/verzeichnis.js`). With a GPS fix, the form suggests register hydrants within 60 m ("Laut Verzeichnis in etwa … m"), so the number can be found on site; for address positions it notes that they are approximate.
+
+Area proposal (`src/lib/bereiche.js`): if at least 80 % of the register hydrants have a position (GPS or address), the area is split geographically into parts of equal size (recursive bisection); otherwise streets are kept together and cut in number order (alphabetical on the Wasserwerk form) into chunks of about equal size. The proposal can be changed per street or per hydrant.
 
 ## Sync without a server
 

@@ -12,7 +12,7 @@
   import { holePosition, lokalesDatum } from '../lib/geraet.js'
   import { STATUS } from '../lib/katalog.js'
   import { jahrVon, normNr } from '../lib/merge.js'
-  import { erfassungenProNr, positionenProNr } from '../lib/verzeichnis.js'
+  import { erfassungenProNr, positionenFuerVerzeichnis } from '../lib/verzeichnis.js'
 
   let { erfassungen, verzeichnis = [], einstellungen = {}, doppelt, nahe, onbearbeiten, onpruefen } = $props()
 
@@ -67,9 +67,10 @@
         (!filterBereich || bereichVon.get(normNr(e.hydrantNr ?? '')) === filterBereich),
     ),
   )
-  // Register hydrants not yet inspected in the selected year, at the position
-  // of an earlier inspection (grey markers). Only with a year selected.
-  let positionen = $derived(positionenProNr(erfassungen))
+  // Register hydrants not yet inspected in the selected year (grey markers),
+  // at the GPS position of an earlier inspection or else at the geocoded
+  // address. Only with a year selected.
+  let positionen = $derived(positionenFuerVerzeichnis(verzeichnis, erfassungen))
   let offene = $derived.by(() => {
     if (!filterJahr || (filterStatus && filterStatus !== 'offen')) return []
     const geprueft = erfassungenProNr(erfassungen, filterJahr)
@@ -146,7 +147,7 @@
         fillColor: FARBE_UNBEKANNT,
         fillOpacity: 0.85,
       })
-        .bindPopup(() => popupOffen(o.eintrag), { minWidth: 200 })
+        .bindPopup(() => popupOffen(o.eintrag, o.position), { minWidth: 200 })
         .addTo(ebene)
     }
     for (const e of liste) {
@@ -208,7 +209,7 @@
     return box
   }
 
-  function popupOffen(e) {
+  function popupOffen(e, position) {
     const box = document.createElement('div')
     box.className = 'popup'
     const zeile = (tag, text, cls) => {
@@ -221,6 +222,11 @@
     zeile('div', `Offen${e.bereich ? ` · Bereich ${e.bereich}` : ''}`)
     if (e.strasse) zeile('div', e.strasse)
     if (e.standort) zeile('div', e.standort, 'leise')
+    zeile(
+      'div',
+      position.quelle === 'gps' ? 'Position: GPS einer früheren Prüfung' : 'Position: Adresse (ungefähr)',
+      'leise',
+    )
     const knopf = document.createElement('button')
     knopf.type = 'button'
     knopf.className = 'klein'
@@ -284,7 +290,7 @@
   <button class="sekundaer" onclick={standortZeigen} disabled={!bereit || standortLaeuft}>
     {standortLaeuft ? 'Suche Standort …' : 'Mein Standort'}
   </button>
-  <button class="sekundaer" onclick={alleZeigen} disabled={!bereit || mitPosition.length === 0}>
+  <button class="sekundaer" onclick={alleZeigen} disabled={!bereit || mitPosition.length + offene.length === 0}>
     Alle zeigen
   </button>
 </div>
@@ -301,7 +307,7 @@
   {#each STATUS as s (s.wert)}
     <li><span class="punkt" style:background={FARBE[s.wert]}></span>{s.label}</li>
   {/each}
-  {#if verzeichnis.length}<li><span class="punkt" style:background={FARBE_UNBEKANNT}></span>Offen (Position aus Vorjahr)</li>{/if}
+  {#if verzeichnis.length}<li><span class="punkt" style:background={FARBE_UNBEKANNT}></span>Offen (Position aus GPS oder Adresse)</li>{/if}
   <li><span class="punkt doppelt"></span>Doppelt / in der Nähe</li>
 </ul>
 

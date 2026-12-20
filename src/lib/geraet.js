@@ -25,6 +25,9 @@ export function ladeEinstellungen() {
     geraet: '',
     letzterExport: null,
     bereich: '',
+    // Town and postcode for geocoding the register addresses.
+    ort: '',
+    plz: '',
     ...gespeichert,
   }
   if (!e.geraet) {

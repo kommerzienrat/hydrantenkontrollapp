@@ -1,5 +1,5 @@
 <script>
-  import { onDestroy } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
   import { strassenName, vorschlag } from '../lib/bereiche.js'
   import { speichereVerzeichnis } from '../lib/db.js'
   import { normNr } from '../lib/merge.js'
@@ -9,10 +9,10 @@
     aktiveEintraege,
     bearbeiteEintrag,
     bereichsNamen,
-    positionenProNr,
+    positionenFuerVerzeichnis,
   } from '../lib/verzeichnis.js'
 
-  let { verzeichnisRoh, erfassungen, einstellungen, ongeaendert, onzurueck } = $props()
+  let { verzeichnisRoh, erfassungen, einstellungen, ongeaendert, onzurueck, oneinstellungen } = $props()
 
   let verzeichnis = $derived(aktiveEintraege(verzeichnisRoh))
   // Tombstones included: re-adding a deleted number continues its history.
@@ -101,7 +101,7 @@
       neu.set(nr, bearbeiteEintrag(alt, aenderung, einstellungen.erfasser))
     }
     try {
-      await speichereVerzeichnis([...neu.values()])
+      await speichereVerzeichnis($state.snapshot([...neu.values()]))
       await ongeaendert()
       meldung = `${neu.size} Einträge übernommen (${gueltig.length - neu.size} unverändert).`
       bilderFreigeben()
@@ -114,7 +114,76 @@
   // --- Register and areas ---------------------------------------------
   let anzahl = $state(4)
   let bereichMeldung = $state('')
-  let positionen = $derived(positionenProNr(erfassungen))
+  let positionen = $derived(positionenFuerVerzeichnis(verzeichnis, erfassungen))
+
+  // --- Geocoding of addresses ---------------------------------------------
+  let ort = $state(untrack(() => einstellungen.ort ?? ''))
+  let plz = $state(untrack(() => einstellungen.plz ?? ''))
+  let verortet = $derived(verzeichnis.filter((e) => e.position).length)
+  let geoLaeuft = $state(null)
+  let geoFortschritt = $state('')
+  let geoMeldung = $state(null)
+
+  async function adressenVerorten(alle) {
+    const auswahl = alle ? verzeichnis : verzeichnis.filter((e) => !e.position)
+    if (!auswahl.length || !ort.trim()) return
+    oneinstellungen({ ort: ort.trim(), plz: plz.trim() })
+    geoLaeuft = new AbortController()
+    geoMeldung = null
+    try {
+      const { verorte } = await import('../lib/geokodierung.js')
+      let ergebnis
+      let abbruch = null
+      try {
+        ergebnis = await verorte(
+          auswahl,
+          { ort: ort.trim(), plz: plz.trim() },
+          (t) => (geoFortschritt = t),
+          geoLaeuft.signal,
+        )
+      } catch (err) {
+        // Keep what was found before the failure or the cancel.
+        if (!err.teilergebnis) throw err
+        ergebnis = err.teilergebnis
+        abbruch = err
+      }
+      await speichere(
+        auswahl
+          .filter((e) => ergebnis.positionen.has(e.nr))
+          .map((e) => {
+            const p = ergebnis.positionen.get(e.nr)
+            return bearbeiteEintrag(e, { position: { lat: p.lat, lon: p.lon, quelle: 'adresse' } }, einstellungen.erfasser)
+          }),
+      )
+      if (abbruch) {
+        geoMeldung = {
+          art: abbruch.name === 'AbortError' ? 'warnung' : 'fehler',
+          text:
+            (abbruch.name === 'AbortError' ? 'Abgebrochen. ' : `Unterbrochen: ${abbruch.message} `) +
+            `${ergebnis.positionen.size} Positionen gespeichert; „Fehlende verorten“ setzt fort.`,
+        }
+        return
+      }
+      const name = (nr) => verzeichnis.find((e) => e.nr === nr)?.nrAnzeige ?? nr
+      const fehlt = [...ergebnis.nichtGefunden, ...ergebnis.ausreisser]
+      geoMeldung = {
+        art: fehlt.length ? 'warnung' : 'erfolg',
+        text:
+          `${ergebnis.positionen.size} von ${auswahl.length} Adressen gefunden.` +
+          (ergebnis.ausreisser.length ? ` ${ergebnis.ausreisser.length} Treffer lagen weit entfernt und wurden verworfen.` : '') +
+          (fehlt.length ? ` Ohne Position: ${fehlt.map(name).join(', ')}.` : ''),
+      }
+    } catch (err) {
+      geoMeldung =
+        err.name === 'AbortError'
+          ? { art: 'warnung', text: 'Abgebrochen, nichts gespeichert.' }
+          : { art: 'fehler', text: 'Verorten fehlgeschlagen: ' + err.message }
+    } finally {
+      geoLaeuft = null
+      geoFortschritt = ''
+    }
+  }
+  onDestroy(() => geoLaeuft?.abort())
   let namen = $derived(
     [...new Set([...bereichsNamen(anzahl), ...verzeichnis.map((e) => e.bereich).filter(Boolean)])].sort(),
   )
@@ -136,7 +205,9 @@
   async function speichere(eintraege) {
     if (!eintraege.length) return
     try {
-      await speichereVerzeichnis(eintraege)
+      // Entries derive from reactive state; IndexedDB cannot clone proxies
+      // (nested "position" objects would fail), so store plain copies.
+      await speichereVerzeichnis($state.snapshot(eintraege))
       await ongeaendert()
     } catch (err) {
       fehler = 'Speichern fehlgeschlagen: ' + err.message
@@ -158,8 +229,8 @@
     )
     bereichMeldung =
       art === 'geografisch'
-        ? 'Aufgeteilt nach GPS-Positionen der letzten Prüfungen.'
-        : 'Aufgeteilt nach Straßen in Reihenfolge der Nummern. Noch keine ausreichenden GPS-Positionen; bitte prüfen und ggf. Straßen umverteilen.'
+        ? 'Räumlich aufgeteilt (GPS der letzten Prüfungen, sonst Adresse).'
+        : 'Aufgeteilt nach Straßen in Reihenfolge der Nummern, weil zu wenige Positionen bekannt sind. Tipp: vorher „Adressen verorten“.'
   }
 
   function bereichFuer(eintraege, bereich) {
@@ -271,6 +342,42 @@
       <button class="sekundaer" onclick={zeileHinzufuegen}>+ Zeile</button>
       <button onclick={uebernehmen}>In Verzeichnis übernehmen</button>
     </div>
+  {/if}
+</section>
+
+<section>
+  <h3>Adressen verorten</h3>
+  {#if verzeichnis.length === 0}
+    <p class="leise">Erst eine Liste einlesen oder Hydranten unten hinzufügen.</p>
+  {:else}
+    <p>
+      Sucht die Adressen auf OpenStreetMap, damit die Bereiche schon im ersten Jahr räumlich
+      aufgeteilt werden und offene Hydranten auf der Karte erscheinen. Die Position ist nur
+      ungefähr (Haus bzw. Straße); das GPS einer Prüfung vor Ort ersetzt sie später.
+    </p>
+    <p class="leise">
+      Dabei werden Straße mit Hausnummer, Ort und PLZ an nominatim.openstreetmap.org gesendet,
+      sonst nichts. Etwa 1 Sekunde pro Adresse. Daten © OpenStreetMap-Mitwirkende (ODbL).
+    </p>
+    <div class="reihe">
+      <label class="feld">Ort <input type="text" bind:value={ort} placeholder="z. B. Gehrden" /></label>
+      <label class="feld">PLZ <input type="text" bind:value={plz} inputmode="numeric" placeholder="z. B. 33034" /></label>
+    </div>
+    <p class="leise">{verortet} von {verzeichnis.length} Einträgen haben eine Adress-Position.</p>
+    <div class="knoepfe">
+      {#if geoLaeuft}
+        <button class="sekundaer" onclick={() => geoLaeuft.abort()}>Abbrechen</button>
+      {:else}
+        <button onclick={() => adressenVerorten(false)} disabled={!ort.trim() || verortet === verzeichnis.length}>
+          Fehlende verorten ({verzeichnis.length - verortet})
+        </button>
+        {#if verortet}
+          <button class="sekundaer" onclick={() => adressenVerorten(true)} disabled={!ort.trim()}>Alle neu verorten</button>
+        {/if}
+      {/if}
+    </div>
+    {#if geoFortschritt}<p class="meldung" aria-live="polite">{geoFortschritt}</p>{/if}
+    {#if geoMeldung}<p class="meldung {geoMeldung.art}">{geoMeldung.text}</p>{/if}
   {/if}
 </section>
 

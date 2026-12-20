@@ -198,6 +198,7 @@
       {erfassungen}
       {einstellungen}
       ongeaendert={neuLaden}
+      oneinstellungen={einstellungenAendern}
       onzurueck={() => (ansicht = 'austausch')}
     />
   {:else if ansicht === 'bericht'}
