@@ -92,3 +92,12 @@ test('OCR rows are always checked against the Wasserwerk format', () => {
   assert.equal(pruefeZeilen(zeilen, { wasserwerk: true })[0].length, 1)
   assert.equal(pruefeZeilen(zeilen)[0].length, 0)
 })
+
+test('the template is recognised by the import itself', async () => {
+  const { vorlageCsv } = await import('../src/lib/tabelle.js')
+  const text = dekodiere(new Uint8Array(await vorlageCsv().arrayBuffer()))
+  const kopf = parseCsv(text + '08-6280-01-H100;Alter Graben;3;vor dem Haus;b\r\n')
+  assert.deepEqual(zeilenAusTabelle(kopf).zeilen, [
+    { nrAnzeige: '08-6280-01-H100', strasse: 'Alter Graben 3', standort: 'vor dem Haus', bereich: 'B' },
+  ])
+})

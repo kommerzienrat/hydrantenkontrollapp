@@ -36,6 +36,7 @@ The 20 m radius is an assumption: phone GPS is typically off by 5 to 15 m, while
 
 - The header row is searched in the first 15 rows of each sheet; the first sheet with a usable header wins. Recognised columns: hydrant number ("Hydranten-Nr.", "Hydrant Nr", or a plain "Nr."), street ("Straße", "Straße/Hausnummer", "Adresse"), separate house number ("Hausnummer", or a second "Nr."), location ("Standort", "Lage"), optional area ("Bereich", "Gruppe"). Without a header, columns 1 to 3 are used if column 1 holds numbers in the Wasserwerk format.
 - CSV: delimiter `;`, `,` or tab (from the first line), quoted fields, UTF-8 or Windows-1252 (German Excel default). The app's own CSV export can be read back as a register.
+- Users find a German guide with an example table and the rules above under *Verzeichnis → Liste einlesen → „So wird die Tabelle vorbereitet“*, plus an empty CSV template (`hydrantenverzeichnis_vorlage.csv`, header row only). Hydrant numbers should be formatted as text in Excel, otherwise leading zeros are lost.
 - Rows end up in the same correction table as the OCR import; an area from the file is applied, otherwise existing areas are kept. The old `.xls` format is not supported (save as `.xlsx` or CSV).
 
 ## Reading the hydrant list without AI

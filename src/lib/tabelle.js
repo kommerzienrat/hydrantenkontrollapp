@@ -195,3 +195,14 @@ export async function liesTabelle(datei) {
   }
   return { ...zeilenAusTabelle(parseCsv(dekodiere(await datei.arrayBuffer()))), blatt: '' }
 }
+
+/** Column headers of the template, in the order the help text explains them. */
+export const VORLAGE_SPALTEN = ['Hydranten-Nr.', 'Straße', 'Hausnummer', 'Standort', 'Bereich']
+
+/**
+ * Empty template for preparing a list in Excel: header row only, semicolon
+ * separated, UTF-8 with BOM so Excel shows the umlauts.
+ */
+export function vorlageCsv() {
+  return new Blob(['\uFEFF' + VORLAGE_SPALTEN.join(';') + '\r\n'], { type: 'text/csv;charset=utf-8' })
+}

@@ -4,7 +4,8 @@
   import { speichereVerzeichnis } from '../lib/db.js'
   import { normNr } from '../lib/merge.js'
   import { pruefeZeilen } from '../lib/ocrZeilen.js'
-  import { bereichsName } from '../lib/tabelle.js'
+  import { bereichsName, vorlageCsv } from '../lib/tabelle.js'
+  import { ladeHerunter } from '../lib/geraet.js'
   import {
     aktiveEintraege,
     bearbeiteEintrag,
@@ -327,6 +328,36 @@
     <strong>Excel (.xlsx) oder CSV:</strong> Tabelle mit Kopfzeile, z. B. „Hydranten-Nr.“,
     „Straße/Hausnummer“ (oder „Straße“ und „Hausnummer“), „Standort“, optional „Bereich“.
   </p>
+  <details class="anleitung">
+    <summary>So wird die Tabelle vorbereitet</summary>
+    <ul>
+      <li>Eine Zeile pro Hydrant. Die erste Zeile der Tabelle enthält die Spaltenüberschriften (Titelzeilen darüber sind erlaubt).</li>
+      <li>Die Überschriften müssen nicht exakt stimmen, erkannt werden auch die Varianten in der rechten Spalte.</li>
+    </ul>
+    <table>
+      <thead>
+        <tr><th>Überschrift</th><th>Pflicht</th><th>Beispiel</th><th>Auch erkannt</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Hydranten-Nr.</td><td>ja</td><td>08-6280-01-H100</td><td>Hydrant Nr, Nr.</td></tr>
+        <tr><td>Straße</td><td>ja¹</td><td>Alter Graben</td><td>Straße/Hausnummer, Adresse</td></tr>
+        <tr><td>Hausnummer</td><td>nein</td><td>3</td><td>Haus-Nr., zweite Spalte „Nr.“ (wird an die Straße angehängt)</td></tr>
+        <tr><td>Standort</td><td>nein¹</td><td>vor dem Haus, links</td><td>Lage, Beschreibung</td></tr>
+        <tr><td>Bereich</td><td>nein</td><td>A</td><td>Gruppe, Bezirk („Bereich A“ wird zu „A“)</td></tr>
+      </tbody>
+    </table>
+    <p class="leise">¹ Straße oder Standort muss vorhanden sein.</p>
+    <ul>
+      <li>Weitere Spalten (z. B. OK, Sonstiges) stören nicht und werden ignoriert.</li>
+      <li>Hydranten-Nummern in Excel als <strong>Text</strong> formatieren, sonst gehen führende Nullen verloren (0815 wird zu 815).</li>
+      <li>Excel: als <strong>.xlsx</strong> speichern, nicht im alten .xls-Format. Bei mehreren Blättern wird das erste mit passender Kopfzeile genommen.</li>
+      <li>CSV: Trennzeichen Semikolon, Komma oder Tabulator; „CSV UTF-8“ und normales Excel-CSV gehen beide.</li>
+      <li>Erneutes Einlesen aktualisiert Hydranten mit gleicher Nummer. Hydranten, die in der Datei fehlen, bleiben im Verzeichnis. Ohne Bereich-Spalte bleibt die bisherige Aufteilung.</li>
+    </ul>
+    <button class="sekundaer" onclick={() => ladeHerunter(vorlageCsv(), 'hydrantenverzeichnis_vorlage.csv')}>
+      Leere Vorlage herunterladen (CSV)
+    </button>
+  </details>
   <p>
     <strong>Scan (PDF) oder Foto:</strong> z. B. das Wasserwerk-Formular. Die Texterkennung lädt
     beim ersten Mal ca. 7 MB und braucht etwa 10 bis 30 Sekunden pro Seite.
@@ -539,6 +570,28 @@
   h3,
   p {
     margin: 0;
+  }
+  .anleitung {
+    padding: 0.5rem 0.75rem;
+    border: 2px solid var(--linie);
+    border-radius: 10px;
+  }
+  .anleitung ul {
+    margin: 0.5rem 0;
+    padding-left: 1.25rem;
+  }
+  .anleitung table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+    margin: 0.5rem 0;
+  }
+  .anleitung th,
+  .anleitung td {
+    border: 1px solid var(--linie);
+    padding: 0.25rem 0.4rem;
+    text-align: left;
+    vertical-align: top;
   }
   .gesperrt {
     opacity: 0.6;
