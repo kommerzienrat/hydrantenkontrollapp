@@ -101,3 +101,22 @@ test('the template is recognised by the import itself', async () => {
     { nrAnzeige: '08-6280-01-H100', strasse: 'Alter Graben 3', standort: 'vor dem Haus', bereich: 'B' },
   ])
 })
+
+test('register export with coordinates can be imported again', async () => {
+  const { verzeichnisCsv, koordinaten } = await import('../src/lib/tabelle.js')
+  const eintraege = [
+    { nr: '08-6280-01-H100', nrAnzeige: '08-6280-01-H100', strasse: 'Alter Graben 3', standort: 'vor dem Haus', bereich: 'A' },
+    { nr: '08-6280-01-H101', nrAnzeige: '08-6280-01-H101', strasse: 'Weg; Ecke', standort: '', bereich: '' },
+  ]
+  const positionen = new Map([['08-6280-01-H100', { lat: 52.301234, lon: 9.600123, quelle: 'gps' }]])
+  const text = dekodiere(new Uint8Array(await verzeichnisCsv(eintraege, positionen).arrayBuffer()))
+  assert.match(text, /52,301234;9,600123;GPS/)
+  assert.deepEqual(zeilenAusTabelle(parseCsv(text)).zeilen, [
+    { nrAnzeige: '08-6280-01-H100', strasse: 'Alter Graben 3', standort: 'vor dem Haus', bereich: 'A', position: { lat: 52.301234, lon: 9.600123, quelle: 'gps' } },
+    { nrAnzeige: '08-6280-01-H101', strasse: 'Weg; Ecke', standort: '', bereich: '' },
+  ])
+  assert.deepEqual(koordinaten('52.3', '9.6'), { lat: 52.3, lon: 9.6, quelle: 'liste' })
+  assert.equal(koordinaten('95', '9'), null)
+  assert.equal(koordinaten('abc', '9'), null)
+  assert.deepEqual(erkenneSpalten(['Hydranten-Nr.', 'Straße', 'Breitengrad', 'Längengrad']), { nr: 0, strasse: 1, lat: 2, lon: 3 })
+})

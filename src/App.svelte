@@ -8,10 +8,10 @@
   import Liste from './components/Liste.svelte'
   import Verzeichnis from './components/Verzeichnis.svelte'
   import { istUnexportiert } from './lib/austausch.js'
-  import { alleErfassungen, alleVerzeichnisEintraege } from './lib/db.js'
+  import { alleErfassungen, alleVerzeichnisEintraege, speichereVerzeichnis } from './lib/db.js'
   import { ladeEinstellungen, speichereEinstellungen } from './lib/geraet.js'
   import { doppelpruefungen, naheDuplikate, jahrVon } from './lib/merge.js'
-  import { aktiveEintraege, erfassungenProNr } from './lib/verzeichnis.js'
+  import { aktiveEintraege, erfassungenProNr, gpsInsVerzeichnis } from './lib/verzeichnis.js'
 
   let einstellungen = $state(ladeEinstellungen())
   let alle = $state([])
@@ -40,7 +40,15 @@
 
   async function neuLaden() {
     try {
-      ;[alle, verzeichnisRoh] = await Promise.all([alleErfassungen(), alleVerzeichnisEintraege()])
+      let [erf, verz] = await Promise.all([alleErfassungen(), alleVerzeichnisEintraege()])
+      // Keep GPS positions of inspections in the register itself (after
+      // saving or importing records), so they survive deleted records.
+      const gps = gpsInsVerzeichnis(verz, erf, einstellungen.erfasser)
+      if (gps.length) {
+        await speichereVerzeichnis(gps)
+        verz = await alleVerzeichnisEintraege()
+      }
+      ;[alle, verzeichnisRoh] = [erf, verz]
     } catch (err) {
       fehler = 'Lokaler Speicher nicht verfügbar: ' + err.message
     }

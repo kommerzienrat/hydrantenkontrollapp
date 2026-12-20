@@ -6,11 +6,14 @@
 //   nr         normalised hydrant number (normNr), key of the store
 //   nrAnzeige  number as printed on the form
 //   bereich    area letter ("A", "B", ...) or "" if not assigned
-//   position   { lat, lon, quelle: 'adresse' } from geocoding the street
-//              address, or null. Only approximate (house or street level).
+//   position   { lat, lon, quelle, zeit? } or null. quelle:
+//              'gps'     taken over from an inspection on site (exact, zeit =
+//                        time of that inspection), see gpsInsVerzeichnis()
+//              'liste'   coordinates from an imported Excel/CSV list
+//              'adresse' geocoded street address (approximate)
 // Entries are synced like records: last "geaendert" wins, deletions are
-// tombstones. The GPS position of an inspection with the same number is more
-// exact and takes precedence (positionenFuerVerzeichnis).
+// tombstones. Storing the GPS position in the entry keeps it when old records
+// are deleted or a device is set up from an exported list.
 
 import { entfernungMeter, jahrVon, naechsterZeitstempel, normNr } from './merge.js'
 
@@ -40,14 +43,21 @@ export function normalisiereEintrag(e) {
     strasse: text(e.strasse),
     standort: text(e.standort),
     bereich: text(e.bereich).toUpperCase(),
-    position:
-      Number.isFinite(e.position?.lat) && Number.isFinite(e.position?.lon)
-        ? { lat: e.position.lat, lon: e.position.lon, quelle: text(e.position.quelle) || 'adresse' }
-        : null,
+    position: normalisierePosition(e.position),
     geaendert,
     geaendertVon: text(e.geaendertVon),
     geloescht: e.geloescht === true,
   }
+}
+
+const QUELLEN = ['gps', 'liste', 'adresse']
+
+function normalisierePosition(p) {
+  if (!Number.isFinite(p?.lat) || !Number.isFinite(p?.lon)) return null
+  if (Math.abs(p.lat) > 90 || Math.abs(p.lon) > 180) return null
+  const quelle = QUELLEN.includes(p.quelle) ? p.quelle : 'adresse'
+  const zeit = isoZeit(p.zeit)
+  return { lat: p.lat, lon: p.lon, quelle, ...(zeit ? { zeit } : {}) }
 }
 
 /**
@@ -91,9 +101,14 @@ export function verzeichnisZusammenfuehren(lokal, eingehend) {
  */
 export function bearbeiteEintrag(alt, aenderung, von) {
   const anzeige = String(aenderung.nrAnzeige ?? alt?.nrAnzeige ?? '').trim()
-  // A new address makes the geocoded position of the old one wrong.
+  // A new address makes the geocoded position of the old one wrong. GPS and
+  // list positions describe the hydrant itself and stay.
   const neueAdresse =
-    alt && 'strasse' in aenderung && !('position' in aenderung) && aenderung.strasse !== alt.strasse
+    alt &&
+    'strasse' in aenderung &&
+    !('position' in aenderung) &&
+    aenderung.strasse !== alt.strasse &&
+    (!alt.position || alt.position.quelle === 'adresse')
   return {
     strasse: '',
     standort: '',
@@ -153,8 +168,8 @@ export function positionenProNr(erfassungen) {
 
 /**
  * Best known position per register hydrant: GPS of the latest inspection
- * (exact, from the site) or else the geocoded address of the entry.
- * @returns {Map<string, {lat: number, lon: number, quelle: 'gps'|'adresse'}>}
+ * (exact, from the site) or else the position stored in the entry.
+ * @returns {Map<string, {lat: number, lon: number, quelle: 'gps'|'liste'|'adresse'}>}
  */
 export function positionenFuerVerzeichnis(verzeichnis, erfassungen) {
   const gps = positionenProNr(erfassungen)
@@ -163,9 +178,53 @@ export function positionenFuerVerzeichnis(verzeichnis, erfassungen) {
     if (e.geloescht) continue
     const g = gps.get(e.nr)
     if (g) m.set(e.nr, { lat: g.lat, lon: g.lon, quelle: 'gps' })
-    else if (e.position) m.set(e.nr, { lat: e.position.lat, lon: e.position.lon, quelle: 'adresse' })
+    else if (e.position) m.set(e.nr, { lat: e.position.lat, lon: e.position.lon, quelle: e.position.quelle || 'adresse' })
   }
   return m
+}
+
+/** Below this distance a new GPS fix does not count as a change (no sync churn). */
+const GPS_GLEICH_METER = 3
+
+/**
+ * Register entries that should take over the GPS position of their latest
+ * inspection, so the coordinates stay when records are deleted and travel
+ * with the register (sync, export). Only newer fixes replace a stored one.
+ * @param {object[]} verzeichnis all entries (tombstones are skipped)
+ * @param {object[]} erfassungen all records
+ * @param {string} von name of the editing person
+ * @returns {object[]} new versions of the changed entries
+ */
+export function gpsInsVerzeichnis(verzeichnis, erfassungen, von) {
+  const letzte = new Map()
+  for (const e of erfassungen) {
+    if (e.geloescht || !e.hydrantNr || !e.position) continue
+    if (!Number.isFinite(e.position.lat) || !Number.isFinite(e.position.lon)) continue
+    const nr = normNr(e.hydrantNr)
+    const alt = letzte.get(nr)
+    if (!alt || e.zeitpunkt > alt.zeitpunkt) letzte.set(nr, e)
+  }
+  const neu = []
+  for (const eintrag of verzeichnis) {
+    const r = letzte.get(eintrag.nr)
+    if (eintrag.geloescht || !r) continue
+    const p = eintrag.position
+    if (p?.quelle === 'gps' && p.zeit && p.zeit >= r.zeitpunkt) continue
+    if (p?.quelle === 'gps' && entfernungMeter(p, r.position) < GPS_GLEICH_METER) continue
+    neu.push(
+      bearbeiteEintrag(
+        eintrag,
+        { position: { lat: r.position.lat, lon: r.position.lon, quelle: 'gps', zeit: r.zeitpunkt } },
+        von,
+      ),
+    )
+  }
+  return neu
+}
+
+/** Short German label of a position source. */
+export function quellenText(quelle) {
+  return { gps: 'GPS', liste: 'Liste', adresse: 'Adresse' }[quelle] ?? ''
 }
 
 /**

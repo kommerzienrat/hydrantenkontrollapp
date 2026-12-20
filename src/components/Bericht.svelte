@@ -395,6 +395,9 @@
   }
   table {
     width: 100%;
+    /* On narrow screens the report scrolls sideways instead of squeezing
+       columns to one letter; print uses the full A4 landscape width. */
+    min-width: 52rem;
     border-collapse: collapse;
     /* Same column widths in every area table. */
     table-layout: fixed;
@@ -491,6 +494,9 @@
       padding: 0;
       overflow: visible;
       font-size: 9pt;
+    }
+    table {
+      min-width: 0;
     }
     .neue-seite {
       break-before: page;

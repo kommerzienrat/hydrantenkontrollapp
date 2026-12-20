@@ -61,3 +61,31 @@ test('report columns follow the Wasserwerk form', () => {
   assert.equal(s.sonstiges, 'Verdreckt; Deckel lose')
   assert.equal(berichtsSpalten({ status: 'nicht auffindbar' }).sonstiges, 'nicht auffindbar')
 })
+
+test('GPS of the latest inspection is stored in the register entry', async () => {
+  const { gpsInsVerzeichnis } = await import('../src/lib/verzeichnis.js')
+  const eintrag = (nr, position = null) => ({ nr, nrAnzeige: nr, strasse: 'Weg 1', standort: '', bereich: '', position, geaendert: '2026-01-01T00:00:00.000Z' })
+  const verz = [
+    eintrag('08-6280-01-H100', { lat: 52.3, lon: 9.6, quelle: 'adresse' }),
+    eintrag('08-6280-01-H101', { lat: 52.31, lon: 9.61, quelle: 'gps', zeit: '2026-05-01T10:00:00.000Z' }),
+    eintrag('08-6280-01-H102'),
+  ]
+  const rec = (nr, zeitpunkt, lat, lon) => ({ id: nr + zeitpunkt, hydrantNr: nr, zeitpunkt, position: { lat, lon } })
+  const erf = [
+    rec('08-6280-01-H100', '2025-05-01T10:00:00.000Z', 52.30001, 9.60001),
+    rec('08-6280-01-H100', '2026-05-01T10:00:00.000Z', 52.30002, 9.60002),
+    rec('08-6280-01-H101', '2025-05-01T10:00:00.000Z', 52.4, 9.7), // older than the stored fix
+  ]
+  const neu = gpsInsVerzeichnis(verz, erf, 'Test')
+  assert.equal(neu.length, 1)
+  assert.deepEqual(neu[0].position, { lat: 52.30002, lon: 9.60002, quelle: 'gps', zeit: '2026-05-01T10:00:00.000Z' })
+  // Second run: nothing left to do (no sync churn).
+  assert.equal(gpsInsVerzeichnis([neu[0], verz[1], verz[2]], erf, 'Test').length, 0)
+})
+
+test('changing the street keeps a GPS position but drops an address position', async () => {
+  const { bearbeiteEintrag } = await import('../src/lib/verzeichnis.js')
+  const alt = (quelle) => ({ nr: '08-6280-01-H100', nrAnzeige: '08-6280-01-H100', strasse: 'Weg 1', position: { lat: 1, lon: 2, quelle }, geaendert: '2026-01-01T00:00:00.000Z' })
+  assert.equal(bearbeiteEintrag(alt('adresse'), { strasse: 'Weg 2' }, 'x').position, null)
+  assert.equal(bearbeiteEintrag(alt('gps'), { strasse: 'Weg 2' }, 'x').position.quelle, 'gps')
+})

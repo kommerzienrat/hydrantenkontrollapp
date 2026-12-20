@@ -6,9 +6,10 @@
 // "Hydranten-Nr." / "Straße/Hausnummer" / "Standort" / "Bereich". Separate
 // "Straße" and "Hausnummer" columns are joined. Without a recognisable header
 // the first three columns are taken as number, street and location if the
-// first column contains hydrant numbers.
+// first column contains hydrant numbers. Optional "Breite"/"Länge" columns
+// carry coordinates; verzeichnisCsv() writes such a file for re-import.
 
-import { NR_MUSTER } from './verzeichnis.js'
+import { NR_MUSTER, quellenText } from './verzeichnis.js'
 
 /** How many rows from the top are searched for the header. */
 const KOPF_SUCHE = 15
@@ -104,7 +105,10 @@ export function erkenneSpalten(kopf) {
   }
   zellen.forEach((z, i) => {
     if (!z) return
-    if (/^haus[\s.-]*(nummer|nr\.?)$/.test(z)) setze('hausnr', i)
+    if (/^(breite|breitengrad|lat|latitude|geogr\.? breite)$/.test(z)) setze('lat', i)
+    else if (/^(länge|laenge|längengrad|laengengrad|lon|lng|longitude|geogr\.? länge)$/.test(z)) setze('lon', i)
+    else if (/^(quelle|positionsquelle|koordinatenquelle)$/.test(z)) setze('quelle', i)
+    else if (/^haus[\s.-]*(nummer|nr\.?)$/.test(z)) setze('hausnr', i)
     else if (/stra(ß|ss)e|adresse|anschrift/.test(z)) setze('strasse', i)
     else if (/standort|lage|beschreibung/.test(z)) setze('standort', i)
     else if (/hydrant/.test(z) && /n(r|ummer)|^hydrant(en)?$|kennung|bezeichnung/.test(z)) setze('nr', i)
@@ -156,9 +160,31 @@ export function zeilenAusTabelle(tabelle) {
     // Guessed columns: skip titles, notes and footers in column 1.
     if (!kopf && !NR_MUSTER.test(nrAnzeige)) continue
     const strasse = [zelle(r, 'strasse'), zelle(r, 'hausnr')].filter(Boolean).join(' ')
-    zeilen.push({ nrAnzeige, strasse, standort: zelle(r, 'standort'), bereich: bereichsName(zelle(r, 'bereich')) })
+    const zeile = { nrAnzeige, strasse, standort: zelle(r, 'standort'), bereich: bereichsName(zelle(r, 'bereich')) }
+    const position = koordinaten(zelle(r, 'lat'), zelle(r, 'lon'), zelle(r, 'quelle'))
+    if (position) zeile.position = position
+    zeilen.push(zeile)
   }
   return { zeilen, spalten, kopf }
+}
+
+/** Decimal number with comma or point ("52,3012" / "52.3012"), else NaN. */
+function zahl(wert) {
+  const s = wert.replace(/\s/g, '').replace(',', '.')
+  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN
+}
+
+/**
+ * Position from coordinate cells, or null if missing or out of range.
+ * Without a "Quelle" column the coordinates count as coming from the list.
+ */
+export function koordinaten(lat, lon, quelle = '') {
+  const la = zahl(lat)
+  const lo = zahl(lon)
+  if (!Number.isFinite(la) || !Number.isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) return null
+  if (la === 0 && lo === 0) return null
+  const q = quelle.trim().toLowerCase()
+  return { lat: la, lon: lo, quelle: q === 'gps' ? 'gps' : q === 'adresse' ? 'adresse' : 'liste' }
 }
 
 /** Area value from a file: "Bereich a" / "Gruppe B" / "c" -> "A" / "B" / "C". */
@@ -197,7 +223,7 @@ export async function liesTabelle(datei) {
 }
 
 /** Column headers of the template, in the order the help text explains them. */
-export const VORLAGE_SPALTEN = ['Hydranten-Nr.', 'Straße', 'Hausnummer', 'Standort', 'Bereich']
+export const VORLAGE_SPALTEN = ['Hydranten-Nr.', 'Straße', 'Hausnummer', 'Standort', 'Bereich', 'Breite', 'Länge']
 
 /**
  * Empty template for preparing a list in Excel: header row only, semicolon
@@ -205,4 +231,37 @@ export const VORLAGE_SPALTEN = ['Hydranten-Nr.', 'Straße', 'Hausnummer', 'Stand
  */
 export function vorlageCsv() {
   return new Blob(['\uFEFF' + VORLAGE_SPALTEN.join(';') + '\r\n'], { type: 'text/csv;charset=utf-8' })
+}
+
+/**
+ * One CSV cell for Excel: quoted if needed; text that Excel would evaluate as
+ * a formula gets a leading apostrophe. Plain numbers such as negative
+ * coordinates stay untouched.
+ */
+export function csvZelle(v) {
+  let s = v == null ? '' : String(v)
+  if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(,\d+)?$/.test(s)) s = "'" + s
+  return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+}
+
+/** Coordinate with 6 decimals (about 0.1 m) and a decimal comma for German Excel. */
+const grad = (x) => x.toFixed(6).replace('.', ',')
+
+/**
+ * The register as CSV with coordinates, readable by the import above (and by
+ * Excel): Hydranten-Nr.; Straße; Standort; Bereich; Breite; Länge; Quelle.
+ * @param {object[]} eintraege active register entries
+ * @param {Map<string, {lat: number, lon: number, quelle: string}>} positionen best position per nr
+ */
+export function verzeichnisCsv(eintraege, positionen) {
+  const kopf = ['Hydranten-Nr.', 'Straße', 'Standort', 'Bereich', 'Breite', 'Länge', 'Quelle']
+  const zeilen = eintraege.map((e) => {
+    const p = positionen.get(e.nr)
+    return [e.nrAnzeige, e.strasse, e.standort, e.bereich, p ? grad(p.lat) : '', p ? grad(p.lon) : '', p ? quellenText(p.quelle) : '']
+      .map(csvZelle)
+      .join(';')
+  })
+  return new Blob(['\uFEFF' + [kopf.join(';'), ...zeilen].join('\r\n') + '\r\n'], {
+    type: 'text/csv;charset=utf-8',
+  })
 }

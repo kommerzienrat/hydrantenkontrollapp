@@ -21,7 +21,7 @@ Details behind the features listed in the [README](../README.md). Code paths are
 `src/lib/tabelle.js`, Excel via [read-excel-file](https://gitlab.com/catamphetamine/read-excel-file) (loaded on demand). The old `.xls` format is not supported.
 
 - The header row is searched in the first 15 rows of each sheet; the first sheet with a usable header wins.
-- Recognised columns: number ("Hydranten-Nr.", "Hydrant Nr", plain "Nr."), street ("Straße", "Straße/Hausnummer", "Adresse"), house number ("Hausnummer", "Haus-Nr.", a second "Nr."), location ("Standort", "Lage"), area ("Bereich", "Gruppe"; "Bereich a" becomes "A").
+- Recognised columns: number ("Hydranten-Nr.", "Hydrant Nr", plain "Nr."), street ("Straße", "Straße/Hausnummer", "Adresse"), house number ("Hausnummer", "Haus-Nr.", a second "Nr."), location ("Standort", "Lage"), area ("Bereich", "Gruppe"; "Bereich a" becomes "A"). Optional coordinates ("Breite"/"Länge", "Breitengrad"/"Längengrad", "lat"/"lon"; decimal comma or point) and "Quelle". Rows with coordinates set the position of the entry; without them the stored position stays.
 - Without a header, columns 1 to 3 are used, and only rows whose first cell matches the Wasserwerk number format.
 - CSV: delimiter `;`, `,` or tab (guessed from the first lines), quoted fields, UTF-8 or Windows-1252. The app's own CSV export can be read back.
 - Rows go to the same correction table as the OCR import. An area from the file is applied, otherwise existing areas are kept.
@@ -44,6 +44,8 @@ On the Gehrden scan (61 hydrants, 2 pages) all rows were found in about 50 s; on
 - The position is stored in the register entry and synced, so the lookup is done once. After an interruption the positions found so far are kept. Streets missing in OpenStreetMap stay without position (in Gehrden 4 of 61) and are assigned by hand.
 - Data sent: street with house number, town and postcode; nothing else. The user starts the lookup explicitly.
 - **GPS:** the position of an inspection with the same number replaces the address position (`positionenFuerVerzeichnis`). With a GPS fix, the form suggests register hydrants within 60 m.
+- **GPS kept in the register:** after every load, save or import, `gpsInsVerzeichnis` (`src/lib/verzeichnis.js`) copies the GPS fix of the latest inspection into the register entry (`position.quelle = 'gps'`, `zeit` = time of that inspection). The register is synced, so the coordinates survive deleted records and reach devices set up from a list. Only a newer fix moving more than 3 m replaces a stored one, so devices do not keep rewriting each other's entries. Editing the street keeps GPS and list positions; only address positions are dropped. "Alle neu verorten" skips GPS and list positions.
+- **Export with coordinates** (*Verzeichnis → Verzeichnis mit Koordinaten exportieren*): CSV with Hydranten-Nr., Straße, Standort, Bereich, Breite, Länge (6 decimals, decimal comma) and Quelle (GPS / Liste / Adresse). The import reads it back; coordinates from a file without a "Quelle" column count as `liste`. It is a CSV file, not .xlsx; Excel opens it directly.
 - Changing a street in the register drops its address position.
 
 ## In the field

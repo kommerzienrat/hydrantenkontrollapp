@@ -10,6 +10,7 @@ import {
 import { dateiDatum } from './geraet.js'
 import { fuerExport, normNr, zusammenfuehren } from './merge.js'
 import { verzeichnisZusammenfuehren } from './verzeichnis.js'
+import { csvZelle } from './tabelle.js'
 
 // Exchange format (ZIP):
 //   daten.json  { format, formatVersion, exportiertAm, erfasser, geraet, erfassungen: [...],
@@ -197,13 +198,9 @@ const CSV_SPALTEN = [
  * umlauts are shown correctly when the file is double-clicked.
  */
 export function erstelleCsv(erfassungen, doppelt) {
-  const zelle = (v) => {
-    let s = v == null ? '' : String(v)
-    // Free text from any phone ends up here: stop Excel from evaluating it as a
-    // formula. Plain numbers such as negative coordinates stay untouched.
-    if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(,\d+)?$/.test(s)) s = "'" + s
-    return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-  }
+  // Free text from any phone ends up here: csvZelle stops Excel from
+  // evaluating it as a formula.
+  const zelle = csvZelle
   const kopf = [...CSV_SPALTEN.map(([n]) => n), 'Doppelprüfung']
   const zeilen = erfassungen.map((e) =>
     [...CSV_SPALTEN.map(([, f]) => f(e)), doppelt.has(e.id) ? 'ja' : ''].map(zelle).join(';'),

@@ -225,7 +225,11 @@
     if (e.standort) zeile('div', e.standort, 'leise')
     zeile(
       'div',
-      position.quelle === 'gps' ? 'Position: GPS einer früheren Prüfung' : 'Position: Adresse (ungefähr)',
+      position.quelle === 'gps'
+        ? 'Position: GPS einer früheren Prüfung'
+        : position.quelle === 'liste'
+          ? 'Position: aus importierter Liste'
+          : 'Position: Adresse (ungefähr)',
       'leise',
     )
     const knopf = document.createElement('button')

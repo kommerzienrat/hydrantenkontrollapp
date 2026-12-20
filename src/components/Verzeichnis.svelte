@@ -4,8 +4,8 @@
   import { speichereVerzeichnis } from '../lib/db.js'
   import { normNr } from '../lib/merge.js'
   import { pruefeZeilen } from '../lib/ocrZeilen.js'
-  import { bereichsName, vorlageCsv } from '../lib/tabelle.js'
-  import { ladeHerunter } from '../lib/geraet.js'
+  import { bereichsName, verzeichnisCsv, vorlageCsv } from '../lib/tabelle.js'
+  import { dateiDatum, ladeHerunter } from '../lib/geraet.js'
   import {
     aktiveEintraege,
     bearbeiteEintrag,
@@ -60,13 +60,24 @@
             'Keine Hydranten gefunden. Die Tabelle braucht eine Kopfzeile mit „Hydranten-Nr.“ und „Straße“ oder „Standort“, oder Hydranten-Nummern in der ersten Spalte.'
           return
         }
-        const namen = { nr: 'Nummer', strasse: 'Straße', hausnr: 'Hausnummer', standort: 'Standort', bereich: 'Bereich' }
+        const namen = {
+          nr: 'Nummer',
+          strasse: 'Straße',
+          hausnr: 'Hausnummer',
+          standort: 'Standort',
+          bereich: 'Bereich',
+          lat: 'Breite',
+          lon: 'Länge',
+          quelle: 'Quelle',
+        }
+        const mitKoordinaten = zeilen.filter((z) => z.position).length
         meldung = t.kopf
           ? `Spalten erkannt${t.blatt ? ` (Blatt „${t.blatt}“)` : ''}: ` +
             Object.keys(namen)
               .filter((rolle) => t.spalten[rolle] !== undefined)
               .map((rolle) => `${namen[rolle]} = „${t.kopf[t.spalten[rolle]]}“`)
-              .join(', ')
+              .join(', ') +
+            (mitKoordinaten ? `. ${mitKoordinaten} Zeilen mit Koordinaten.` : '')
           : 'Keine Kopfzeile gefunden: Spalten 1 bis 3 als Nummer, Straße und Standort gelesen.'
         return
       }
@@ -119,9 +130,15 @@
       const aenderung = { nrAnzeige: z.nrAnzeige.trim(), strasse: z.strasse.trim(), standort: z.standort.trim() }
       const bereich = bereichsName(z.bereich ?? '')
       if (bereich) aenderung.bereich = bereich
+      // Coordinates only if the file has them; otherwise the stored position stays.
+      const p = z.position
+      const gleichePosition =
+        !p || (alt?.position && alt.position.lat === p.lat && alt.position.lon === p.lon && alt.position.quelle === p.quelle)
+      if (p && !gleichePosition) aenderung.position = { lat: p.lat, lon: p.lon, quelle: p.quelle }
       if (
         alt &&
         !alt.geloescht &&
+        gleichePosition &&
         Object.entries(aenderung).every(([k, v]) => (alt[k] ?? '') === v)
       ) {
         continue
@@ -148,12 +165,15 @@
   let ort = $state(untrack(() => einstellungen.ort ?? ''))
   let plz = $state(untrack(() => einstellungen.plz ?? ''))
   let verortet = $derived(verzeichnis.filter((e) => e.position).length)
+  // GPS and list positions are exact: the address lookup never replaces them.
+  const genau = (e) => e.position && e.position.quelle !== 'adresse'
+  let genauVerortet = $derived(verzeichnis.filter(genau).length)
   let geoLaeuft = $state(null)
   let geoFortschritt = $state('')
   let geoMeldung = $state(null)
 
   async function adressenVerorten(alle) {
-    const auswahl = alle ? verzeichnis : verzeichnis.filter((e) => !e.position)
+    const auswahl = alle ? verzeichnis.filter((e) => !genau(e)) : verzeichnis.filter((e) => !e.position)
     if (!auswahl.length || !ort.trim()) return
     oneinstellungen({ ort: ort.trim(), plz: plz.trim() })
     geoLaeuft = new AbortController()
@@ -326,7 +346,8 @@
   <h3>Liste einlesen</h3>
   <p>
     <strong>Excel (.xlsx) oder CSV:</strong> Tabelle mit Kopfzeile, z. B. „Hydranten-Nr.“,
-    „Straße/Hausnummer“ (oder „Straße“ und „Hausnummer“), „Standort“, optional „Bereich“.
+    „Straße/Hausnummer“ (oder „Straße“ und „Hausnummer“), „Standort“, optional „Bereich“ sowie
+    „Breite“ und „Länge“.
   </p>
   <details class="anleitung">
     <summary>So wird die Tabelle vorbereitet</summary>
@@ -344,6 +365,7 @@
         <tr><td>Hausnummer</td><td>nein</td><td>3</td><td>Haus-Nr., zweite Spalte „Nr.“ (wird an die Straße angehängt)</td></tr>
         <tr><td>Standort</td><td>nein¹</td><td>vor dem Haus, links</td><td>Lage, Beschreibung</td></tr>
         <tr><td>Bereich</td><td>nein</td><td>A</td><td>Gruppe, Bezirk („Bereich A“ wird zu „A“)</td></tr>
+        <tr><td>Breite, Länge</td><td>nein</td><td>52,301234 und 9,600123</td><td>Breitengrad/Längengrad, lat/lon; Komma oder Punkt</td></tr>
       </tbody>
     </table>
     <p class="leise">¹ Straße oder Standort muss vorhanden sein.</p>
@@ -438,7 +460,10 @@
       <label class="feld">Ort <input type="text" bind:value={ort} placeholder="z. B. Gehrden" /></label>
       <label class="feld">PLZ <input type="text" bind:value={plz} inputmode="numeric" placeholder="z. B. 33034" /></label>
     </div>
-    <p class="leise">{verortet} von {verzeichnis.length} Einträgen haben eine Adress-Position.</p>
+    <p class="leise">
+      {verortet} von {verzeichnis.length} Einträgen haben eine Position{#if genauVerortet}, davon
+        {genauVerortet} genau (GPS oder Liste); diese werden nicht neu verortet{/if}.
+    </p>
     <div class="knoepfe">
       {#if geoLaeuft}
         <button class="sekundaer" onclick={() => geoLaeuft.abort()}>Abbrechen</button>
@@ -446,7 +471,7 @@
         <button onclick={() => adressenVerorten(false)} disabled={!ort.trim() || verortet === verzeichnis.length}>
           Fehlende verorten ({verzeichnis.length - verortet})
         </button>
-        {#if verortet}
+        {#if verortet > genauVerortet}
           <button class="sekundaer" onclick={() => adressenVerorten(true)} disabled={!ort.trim()}>Alle neu verorten</button>
         {/if}
       {/if}
@@ -509,6 +534,17 @@
 <section>
   <h3>Einträge ({verzeichnis.length})</h3>
   {#if verzeichnis.length}
+    <p class="leise">
+      Die GPS-Position jeder Prüfung wird automatisch im Verzeichnis gespeichert und mit ihm
+      synchronisiert. Der Export enthält alle Hydranten mit Breite und Länge (GPS, Liste oder
+      Adresse), z. B. für das Wasserwerk, und lässt sich hier wieder einlesen.
+    </p>
+    <button
+      class="sekundaer"
+      onclick={() => ladeHerunter(verzeichnisCsv(verzeichnis, positionen), `hydrantenverzeichnis_${dateiDatum()}.csv`)}
+    >
+      Verzeichnis mit Koordinaten exportieren (CSV)
+    </button>
     <details>
       <summary>Alle Einträge bearbeiten</summary>
       <ul class="eintraege">
