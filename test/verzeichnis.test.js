@@ -209,3 +209,16 @@ test('positions placed by hand or from the survey are never replaced by GPS', as
   const r3 = verzeichnisZusammenfuehren(lokalGps, [{ ...verz[0], geaendert: '2026-07-01T00:00:00.000Z' }])
   assert.equal(r3.uebernehmen[0].position.quelle, 'manuell')
 })
+
+test('similar register numbers: spelling variants and single typos', async () => {
+  const { aehnlicheNummern } = await import('../src/lib/verzeichnis.js')
+  const verz = ['08-6280-01-H100', '08-6280-01-H101', '08-6280-01-H200', '08-6280-02-U050'].map((nr) => ({ nr, nrAnzeige: nr }))
+  const nrn = (x) => aehnlicheNummern(x, verz).map((e) => e.nr)
+  assert.deepEqual(nrn('0862800 1H100'), ['08-6280-01-H100', '08-6280-01-H101', '08-6280-01-H200']) // variant first, then one typo away
+  assert.deepEqual(nrn('08-6280-01-H010').slice(0, 1), ['08-6280-01-H100']) // swapped digits
+  assert.deepEqual(nrn('08-6280-01-H10'), ['08-6280-01-H100', '08-6280-01-H101']) // digit missing
+  assert.deepEqual(nrn('08-6280-02-U05O'), ['08-6280-02-U050']) // letter O for zero
+  assert.deepEqual(nrn('08-6280-02-U051'), ['08-6280-02-U050'])
+  assert.deepEqual(nrn('12-3456-78-X999'), [])
+  assert.deepEqual(nrn('?'), [])
+})

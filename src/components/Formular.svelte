@@ -10,7 +10,12 @@
   } from '../lib/geraet.js'
   import { SCHAEDEN, STATUS, TYPEN, schadensGruppen } from '../lib/katalog.js'
   import { inDerNaehe, jahrVon, naechsterZeitstempel, normNr } from '../lib/merge.js'
-  import { naechsteImVerzeichnis, positionenFuerVerzeichnis } from '../lib/verzeichnis.js'
+  import {
+    aehnlicheNummern,
+    istHydrantenNr,
+    naechsteImVerzeichnis,
+    positionenFuerVerzeichnis,
+  } from '../lib/verzeichnis.js'
   import { letzterMangel, mangelText } from '../lib/unterwegs.js'
 
   /** @type {{ erfassung: object|null, vorbelegung?: {hydrantNr: string, strasse: string}|null, erfassungen: object[], verzeichnis?: object[], einstellungen: object, ongespeichert: () => void, onabbrechen: () => void }} */
@@ -118,6 +123,48 @@
   function ausVerzeichnis(e) {
     hydrantNr = e.nrAnzeige
     strasse = e.strasse
+  }
+
+  // A number missing in the register would create a new register entry on
+  // saving (fehlendeEintraege). To keep typos and spelling variants out of the
+  // register, saving such a number asks first: pick the meant hydrant or
+  // confirm a new one. Not asked without a register, for placeholders ("?")
+  // or when an existing record keeps its number.
+  let aehnliche = $derived(
+    verzeichnis.length && hydrantNr.trim() && !imVerzeichnis ? aehnlicheNummern(hydrantNr, verzeichnis) : [],
+  )
+  let neuBestaetigt = $state('')
+  let nrRueckfrage = $state(false)
+  let rueckfrageVorschlaege = $derived.by(() => {
+    const liste = [...aehnliche]
+    for (const v of vorschlaege) if (!liste.some((e) => e.nr === v.eintrag.nr)) liste.push(v.eintrag)
+    return liste.slice(0, 5)
+  })
+  let nummerInput
+
+  function brauchtRueckfrage() {
+    const nr = hydrantNr.trim()
+    if (!verzeichnis.length || !nr || imVerzeichnis || !istHydrantenNr(nr)) return false
+    if (start && normNr(start.hydrantNr ?? '') === normNr(nr)) return false
+    return neuBestaetigt !== normNr(nr)
+  }
+
+  function rueckfrageWahl(e) {
+    nrRueckfrage = false
+    ausVerzeichnis(e)
+    speichern()
+  }
+
+  function alsNeuAufnehmen() {
+    neuBestaetigt = normNr(hydrantNr)
+    nrRueckfrage = false
+    speichern()
+  }
+
+  function nummerKorrigieren() {
+    nrRueckfrage = false
+    nummerInput?.focus()
+    nummerInput?.select()
   }
 
   /** Fill the street from the register when a known number is entered. */
@@ -231,6 +278,10 @@
       fehler = 'Fotos werden noch verarbeitet, bitte kurz warten.'
       return
     }
+    if (brauchtRueckfrage()) {
+      nrRueckfrage = true
+      return
+    }
     speichert = true
     const jetzt = new Date().toISOString()
     const datensatz = {
@@ -320,6 +371,8 @@
         placeholder={verzeichnis.length ? 'Nummer oder Straße tippen' : 'z. B. 1234'}
         list={verzeichnis.length ? 'verzeichnis-nummern' : undefined}
         onchange={nummerGewaehlt}
+        oninput={() => (nrRueckfrage = false)}
+        bind:this={nummerInput}
       />
     </label>
     {#if verzeichnis.length}
@@ -334,7 +387,14 @@
           {#if imVerzeichnis.bereich}(Bereich {imVerzeichnis.bereich}){/if}
         </p>
       {:else if hydrantNr.trim()}
-        <p class="meldung warnung">Nummer nicht im Hydrantenverzeichnis. Tippfehler? Ein neuer Hydrant wird beim Speichern ins Verzeichnis aufgenommen.</p>
+        <div class="meldung warnung">
+          Nummer nicht im Hydrantenverzeichnis. Tippfehler?
+          {#each aehnliche as e (e.nr)}
+            <button class="sekundaer klein" onclick={() => ausVerzeichnis(e)}>
+              {e.nrAnzeige}{e.strasse ? ` (${e.strasse})` : ''}
+            </button>
+          {/each}
+        </div>
       {/if}
     {/if}
     <div class="feld">
@@ -509,6 +569,22 @@
 
   {#if fehler}<p class="meldung fehler" role="alert">{fehler}</p>{/if}
 
+  {#if nrRueckfrage}
+    <div class="meldung warnung rueckfrage" role="alertdialog" aria-label="Nummer nicht im Verzeichnis">
+      <p><strong>Nr. {hydrantNr.trim()} steht nicht im Hydrantenverzeichnis.</strong></p>
+      {#if rueckfrageVorschlaege.length}
+        <p>Ist einer dieser Hydranten gemeint?</p>
+        {#each rueckfrageVorschlaege as e (e.nr)}
+          <button class="sekundaer voll" onclick={() => rueckfrageWahl(e)}>
+            Nr. {e.nrAnzeige}{e.strasse ? ` (${e.strasse})` : ''}
+          </button>
+        {/each}
+      {/if}
+      <button class="sekundaer voll" onclick={nummerKorrigieren}>Nummer korrigieren</button>
+      <button class="voll" onclick={alsNeuAufnehmen}>Neuer Hydrant, ins Verzeichnis aufnehmen</button>
+    </div>
+  {/if}
+
   <div class="aktionen">
     <button class="voll" onclick={speichern} disabled={speichert}>
       {speichert ? (gpsLaeuft ? 'Warte auf GPS …' : 'Speichert …') : 'Speichern'}
@@ -670,6 +746,14 @@
     padding: 0;
     border-radius: 50%;
     background: rgb(0 0 0 / 0.65);
+  }
+  .rueckfrage {
+    display: grid;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+  .rueckfrage p {
+    margin: 0;
   }
   .aktionen {
     display: grid;

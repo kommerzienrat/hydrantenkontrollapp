@@ -386,3 +386,51 @@ export function fortschritt(erfassung) {
 export function bereichsNamen(n) {
   return Array.from({ length: Math.max(0, Math.min(26, n)) }, (_, i) => String.fromCharCode(65 + i))
 }
+
+/** Number without separators, for spotting spelling variants ("08-6280-01-H100" = "0862800 1H100"). */
+function kompakt(nr) {
+  return normNr(nr ?? '').replace(/[^0-9A-ZÄÖÜ]/g, '')
+}
+
+/** Edit distance (Levenshtein), stops early above "grenze". */
+function abstand(a, b, grenze) {
+  if (Math.abs(a.length - b.length) > grenze) return grenze + 1
+  let zeile = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const neu = [i]
+    for (let j = 1; j <= b.length; j++) {
+      neu[j] = Math.min(zeile[j] + 1, neu[j - 1] + 1, zeile[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    }
+    if (Math.min(...neu) > grenze) return grenze + 1
+    zeile = neu
+  }
+  return zeile[b.length]
+}
+
+/**
+ * Register entries whose number looks like a typo or spelling variant of
+ * "nr": same digits and letters without separators, or one character
+ * different, missing, extra or swapped. Closest first.
+ * @param {string} nr typed number (not in the register)
+ * @param {object[]} verzeichnis active entries
+ * @returns {object[]} at most "max" entries
+ */
+export function aehnlicheNummern(nr, verzeichnis, max = 3) {
+  const k = kompakt(nr)
+  if (k.length < 3) return []
+  const treffer = []
+  for (const e of verzeichnis) {
+    const ke = kompakt(e.nr)
+    let d = ke === k ? 0 : abstand(k, ke, 1)
+    // Two neighbouring characters swapped ("H010" for "H100") count as one typo.
+    if (d > 1 && ke.length === k.length) {
+      const diff = [...k].map((c, i) => (c === ke[i] ? -1 : i)).filter((i) => i >= 0)
+      if (diff.length === 2 && diff[1] === diff[0] + 1 && k[diff[0]] === ke[diff[1]] && k[diff[1]] === ke[diff[0]]) d = 1
+    }
+    if (d <= 1) treffer.push({ e, d })
+  }
+  return treffer
+    .sort((a, b) => a.d - b.d || a.e.nr.localeCompare(b.e.nr))
+    .slice(0, max)
+    .map((t) => t.e)
+}
