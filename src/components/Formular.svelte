@@ -121,6 +121,7 @@
   })
 
   function ausVerzeichnis(e) {
+    nrRueckfrage = false
     hydrantNr = e.nrAnzeige
     strasse = e.strasse
   }
@@ -569,7 +570,7 @@
 
   {#if fehler}<p class="meldung fehler" role="alert">{fehler}</p>{/if}
 
-  {#if nrRueckfrage}
+  {#if nrRueckfrage && !imVerzeichnis}
     <div class="meldung warnung rueckfrage" role="alertdialog" aria-label="Nummer nicht im Verzeichnis">
       <p><strong>Nr. {hydrantNr.trim()} steht nicht im Hydrantenverzeichnis.</strong></p>
       {#if rueckfrageVorschlaege.length}
